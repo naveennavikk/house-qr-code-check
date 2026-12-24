@@ -1,0 +1,8 @@
+bank 4056 3001 matched folder 252 their labels 0.0
+current model .5 {'bank1': '2991/3001', 'bank0': '30/803', 'folder1': '93/95', 'folder0': '0/110', 'live1': '89/94', 'live0': '0/18', 'liveacc1': '164/164', 'closeup0': '0/164'}
+dup 3 0.3 {'bank1': '2991/3001', 'bank0': '88/803', 'folder1': '92/95', 'folder0': '49/110', 'live1': '87/94', 'live0': '10/18', 'liveacc1': '164/164', 'closeup0': '0/164'}
+dup 3 0.4 {'bank1': '2986/3001', 'bank0': '79/803', 'folder1': '87/95', 'folder0': '42/110', 'live1': '86/94', 'live0': '6/18', 'liveacc1': '164/164', 'closeup0': '0/164'}
+dup 3 0.5 {'bank1': '2974/3001', 'bank0': '71/803', 'folder1': '81/95', 'folder0': '30/110', 'live1': '77/94', 'live0': '1/18', 'liveacc1': '164/164', 'closeup0': '0/164'}
+dup 3 0.6 {'bank1': '2951/3001', 'bank0': '56/803', 'folder1': '77/95', 'folder0': '23/110', 'live1': '65/94', 'live0': '1/18', 'liveacc1': '164/164', 'closeup0': '0/164'}
+dup 3 0.675 {'bank1': '2924/3001', 'bank0': '50/803', 'folder1': '74/95', 'folder0': '15/110', 'live1': '54/94', 'live0': '1/18', 'liveacc1': '164/164', 'closeup0': '0/164'}
+saved

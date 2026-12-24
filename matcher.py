@@ -2,6 +2,7 @@ import hashlib
 import logging
 import os
 import threading
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -16,6 +17,10 @@ logger = logging.getLogger(__name__)
 # _find_qr_boxes results keyed by image content (insertion-ordered, small).
 _QR_CACHE = {}
 _QR_CACHE_LOCK = threading.Lock()
+
+PLATE_FINDER_MODEL = Path(__file__).resolve().parent / "models" / "plate_finder.pt"
+_PLATE_FINDER_LOCK = threading.Lock()
+
 
 class HybridImageMatcher:
     # Combined wall + plate-fingerprint score (see bgcontext.py). Tuned on
@@ -33,6 +38,11 @@ class HybridImageMatcher:
     PLATE_LIKE_SMALL_MIN = 0.45
     STRONG_PLATE_RES = 0.85
     BACKGROUND_SIMILARITY_THRESHOLD = CONTEXT_ACCEPT
+    # Large property photos are downscaled to this longest side before
+    # matching; candidate boxes are reported in that downscaled frame.
+    MATCH_MAX_SIDE = 1400
+    # Plate finder confidence needed to search a reference plate for its QR code.
+    REFERENCE_PLATE_MIN_CONF = 0.25
 
     def __init__(self, device=None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -55,6 +65,7 @@ class HybridImageMatcher:
             ),
         }
         self._plate_detector = None
+        self._plate_finder = None
         self.qr_detector = cv2.QRCodeDetector()
         self.orb = cv2.ORB_create(nfeatures=8000, scaleFactor=1.15, nlevels=10, edgeThreshold=8, fastThreshold=7)
         self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
@@ -360,13 +371,19 @@ class HybridImageMatcher:
         if self._plate_detector is None:
             from plate_detector import PlateDetector
             self._plate_detector = PlateDetector(device=self.device)
-        out = []
-        for score, (px1, py1, px2, py2) in self._plate_detector.detect(image, min_conf=self.thresholds["yolo"][0]):
-            w = (px2 - px1) / 2.45
-            h = (py2 - py1) / 1.30
-            qx1, qy1 = px1 + 0.1 * w, py1 + 0.15 * h
-            out.append({"box": np.array([qx1, qy1, qx1 + w, qy1 + h]), "score": float(score), "label": "qr code"})
-        return out
+        return [
+            {"box": np.array(self.plate_box_to_qr_box(box)), "score": float(score), "label": "qr code"}
+            for score, box in self._plate_detector.detect(image, min_conf=self.thresholds["yolo"][0])
+        ]
+
+    @staticmethod
+    def plate_box_to_qr_box(plate_box):
+        """QR symbol box inside a plate detector box (see _plate_detector_candidates)."""
+        px1, py1, px2, py2 = plate_box
+        w = (px2 - px1) / 2.45
+        h = (py2 - py1) / 1.30
+        qx1, qy1 = px1 + 0.1 * w, py1 + 0.15 * h
+        return [qx1, qy1, qx1 + w, qy1 + h]
 
     def _regions(self, image, prompt):
         """Compatibility helper returning only detected boxes."""
@@ -464,8 +481,87 @@ class HybridImageMatcher:
         resized = cv2.resize(gray_patch, (target_size, target_size), interpolation=cv2.INTER_CUBIC)
         return cls._sharpness(resized)
 
-    def verify_presence(self, ref_img, property_img, target_prompt="plate . sign . house number ."):
-        """Return ACCEPT/REJECT evidence or a manual-review decision if unclear."""
+    def find_plates(self, image, min_conf):
+        """[(confidence, box), ...] of the plates on a QR plate photo, best first.
+
+        The finder was trained on plates a few dozen pixels wide, so close-ups are
+        searched at a reduced size first (60 of 60 found, against 41 at full size).
+        """
+        with _PLATE_FINDER_LOCK:
+            if self._plate_finder is None:
+                from plate_detector import PlateDetector
+
+                self._plate_finder = PlateDetector(PLATE_FINDER_MODEL, device=self.device)
+        for size in (640, 1024):
+            plates = self._plate_finder.detect(image, min_conf=min_conf, imgsz=size)
+            if plates:
+                return plates
+        return []
+
+    def _locate_reference_qr(self, ref_img):
+        """QR box on a reference photo where the whole-photo search found none.
+
+        OpenCV can miss a sharp QR code on a rough, busy wall. Locate the plate
+        first (models/plate_finder.pt), then search for the code inside it.
+        """
+        gray = cv2.cvtColor(np.asarray(ref_img), cv2.COLOR_RGB2GRAY)
+        height, width = gray.shape
+        for _, (x1, y1, x2, y2) in self.find_plates(ref_img, self.REFERENCE_PLATE_MIN_CONF):
+            pad_x, pad_y = (x2 - x1) * 0.1, (y2 - y1) * 0.1
+            left, top = int(max(0, x1 - pad_x)), int(max(0, y1 - pad_y))
+            crop = gray[top:int(min(height, y2 + pad_y)), left:int(min(width, x2 + pad_x))]
+            for scale in (1.0, 1.5, 2.0, 3.0, 0.75, 0.5):
+                interpolation = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
+                scaled = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=interpolation)
+                # A soft, low-contrast code (dull light) is often found only after
+                # binarising the plate (Otsu), e.g. F543075.
+                otsu = cv2.threshold(scaled, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+                for candidate in (scaled, cv2.GaussianBlur(scaled, (5, 5), 0), otsu):
+                    try:
+                        found, points = cv2.QRCodeDetector().detect(candidate)
+                    except cv2.error:
+                        continue
+                    if not found:
+                        continue
+                    corners = points.reshape(-1, 2) / scale + (left, top)
+                    bx1, by1 = np.floor(corners.min(axis=0)).astype(int).tolist()
+                    bx2, by2 = np.ceil(corners.max(axis=0)).astype(int).tolist()
+                    inside = bx1 >= 0 and by1 >= 0 and bx2 <= width and by2 <= height
+                    # The code must lie on the plate: a partly visible code (plate cut off at the
+                    # photo edge) and binarised wall texture give outlines reaching off it.
+                    margin = 0.05 * (x2 - x1)
+                    inside = inside and bx1 >= x1 - margin and by1 >= y1 - margin and bx2 <= x2 + margin and by2 <= y2 + margin
+                    if inside and by2 > by1 and 0.75 <= (bx2 - bx1) / (by2 - by1) <= 1.33:
+                        return [bx1, by1, bx2, by2]
+            # Last resort: OpenCV's Aruco-based QR reader. Only a code it can decode
+            # counts, so the box is reliable (e.g. F542357, where the classic detector
+            # returned a skewed outline).
+            for scale in (1.0, 1.5, 2.0, 0.75):
+                interpolation = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
+                scaled = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=interpolation)
+                otsu = cv2.threshold(scaled, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+                for candidate in (scaled, otsu):
+                    try:
+                        text, points, _ = cv2.QRCodeDetectorAruco().detectAndDecode(candidate)
+                    except cv2.error:
+                        continue
+                    if not text or points is None:
+                        continue
+                    corners = points.reshape(-1, 2) / scale + (left, top)
+                    bx1, by1 = np.floor(corners.min(axis=0)).astype(int).tolist()
+                    bx2, by2 = np.ceil(corners.max(axis=0)).astype(int).tolist()
+                    if bx1 >= 0 and by1 >= 0 and bx2 <= width and by2 <= height and by2 > by1 \
+                            and 0.75 <= (bx2 - bx1) / (by2 - by1) <= 1.33:
+                        return [bx1, by1, bx2, by2]
+        return None
+
+    def verify_presence(
+        self, ref_img, property_img, target_prompt="plate . sign . house number .", reference_box=None
+    ):
+        """Return ACCEPT/REJECT evidence or a manual-review decision if unclear.
+
+        ``reference_box`` is the QR box on the reference photo, when already known.
+        """
         if not isinstance(ref_img, Image.Image):
             ref_img = Image.open(ref_img)
         if not isinstance(property_img, Image.Image):
@@ -479,7 +575,7 @@ class HybridImageMatcher:
 
         # A blurry reference QR or a globally unusable property photo cannot
         # support an automatic decision. Stop before matching/inspection.
-        reference_qrs = self._find_qr_boxes(ref_rgb)
+        reference_qrs = [reference_box] if reference_box else self._find_qr_boxes(ref_rgb)
         if reference_qrs:
             x1, y1, x2, y2 = map(int, reference_qrs[0])
             qr_gray = ref_gray[max(0, y1):min(ref_gray.shape[0], y2), max(0, x1):min(ref_gray.shape[1], x2)]
@@ -516,7 +612,7 @@ class HybridImageMatcher:
         self._local.qr_confident = None
         self._local.detector_mode = None
         try:
-            result = self._verify_presence_core(ref_img, property_img, target_prompt)
+            result = self._verify_presence_core(ref_img, property_img, target_prompt, reference_box)
             candidates = self._local.candidates
             qr_min_area = self._local.qr_min_area
             qr_max_score = self._local.qr_max_score
@@ -590,6 +686,13 @@ class HybridImageMatcher:
         if result.get("recognition_uncertain"):
             return self._decide_by_qr_size(qr_min_area, result.get("detection_method"), qr_max_score, detector_mode)
         if result.get("detection_method") == "QR symbol not localized; use clearer original images":
+            # Not finding the code does not prove that the photo is unclear: look
+            # inside the plate, and compare again if the code is there. The
+            # size and sharpness checks above still reject an unclear one.
+            if reference_box is None:
+                located = self._locate_reference_qr(ref_img)
+                if located:
+                    return self.verify_presence(ref_img, property_img, target_prompt, reference_box=located)
             return self._reject(self.REMARK_RESCAN, result["detection_method"])
         return result
 
@@ -598,9 +701,9 @@ class HybridImageMatcher:
     # (detector-unsure cases): smallest QR box < 0.4% of the photo kept 53/75
     # genuine plates and only 6/44 plate-missing photos.
     QR_SMALL_AREA = 0.004
-    REMARK_RESCAN = "Rescan the Scanify image clearly."
-    REMARK_PROPERTY = "Property image is not proper; retake a clear photo of the property."
-    REMARK_NOT_VISIBLE = "The plate is not visible in the property image; retake it with the plate clearly visible."
+    REMARK_RESCAN = "Please rescan the Scanify image clearly."
+    REMARK_PROPERTY = "The property image is not proper. Please retake a clear photo of the property."
+    REMARK_NOT_VISIBLE = "The plate is not visible in the property image. Please retake the photo with the plate clearly visible."
 
     @staticmethod
     def _reject(remark, method):
@@ -628,7 +731,9 @@ class HybridImageMatcher:
         out["qr_box_area"] = qr_min_area
         return out
 
-    def _verify_presence_core(self, ref_img, property_img, target_prompt="plate . sign . house number ."):
+    def _verify_presence_core(
+        self, ref_img, property_img, target_prompt="plate . sign . house number .", reference_box=None
+    ):
         if not isinstance(ref_img, Image.Image):
             ref_img = Image.open(ref_img)
         if not isinstance(property_img, Image.Image):
@@ -637,7 +742,7 @@ class HybridImageMatcher:
         property_img = property_img.convert("RGB")
         # Keep matching fast for large camera photos. Scale final coordinates back
         # to the uploaded property's resolution before returning them.
-        max_side = 1400
+        max_side = self.MATCH_MAX_SIDE
         property_scale = min(1.0, max_side / max(property_img.size))
         if property_scale < 1.0:
             match_property = property_img.resize(
@@ -651,7 +756,7 @@ class HybridImageMatcher:
         ref_gray = cv2.cvtColor(ref, cv2.COLOR_RGB2GRAY)
         prop_gray = cv2.cvtColor(prop, cv2.COLOR_RGB2GRAY)
         height, width = prop_gray.shape
-        reference_qrs = self._find_qr_boxes(ref)
+        reference_qrs = [reference_box] if reference_box else self._find_qr_boxes(ref)
 
         # First locate the QR plate candidate using its visual details. Then
         # compare the background only around that candidate in the property photo.

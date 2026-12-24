@@ -32,3 +32,12 @@
 .date-label select{padding:9px 10px;border:1px solid #3a4a60;border-radius:8px;background:#101722;color:#eef3fa;font:inherit;max-width:100%}
 .ulb-label{flex:1 1 260px;min-width:0}
 .ulb-label select{width:100%}
+.ulb-label{display:grid;gap:6px}
+.ulb-label input{padding:9px 10px;border:1px solid #3a4a60;border-radius:8px;background:#101722;color:#eef3fa;font:inherit;width:100%}
+.ulb-count{color:#8491a1;font-size:11px;font-weight:400}
+
+.inline-link { color: #4aa8ff; text-decoration: underline; text-underline-offset: 2px; }
+.inline-link:hover { color: #7cc0ff; }
+.photo-link{display:block;border-radius:7px}
+.photo-link[href]{cursor:zoom-in}
+.photo-link[href]:hover img,.photo-link[href]:focus-visible img{outline:2px solid #4aa8ff}

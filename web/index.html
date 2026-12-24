@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10151f">
   <title>QR Plate House Check</title>
-  <link rel="stylesheet" href="/static/styles.css?v=203">
+  <link rel="stylesheet" href="/static/styles.css?v=206">
 </head>
 <body>
   <main class="shell">
@@ -14,12 +14,17 @@
       <div>
         <p class="eyebrow">HOUSE QR PLATE CHECK</p>
         <h1>QR Plate Match &amp; Inspect</h1>
-        <p class="muted">Houses and photos are fetched from the house details API and checked automatically.</p>
+        <p class="muted">Houses and photos are fetched from the house details API and checked automatically. <a class="inline-link" href="/upload">Upload photos instead</a></p>
       </div>
     </header>
 
     <form id="fetch-form" class="toolbar">
-      <label class="date-label ulb-label">ULB<select id="ulb" required><option value="">Loading ULBs…</option></select></label>
+      <div class="date-label ulb-label">
+        <label for="ulb-search">ULB</label>
+        <input id="ulb-search" type="search" placeholder="Search ULB name or AppId…" autocomplete="off" aria-label="Search ULB">
+        <select id="ulb" required aria-label="ULB"><option value="">Loading ULBs…</option></select>
+        <span id="ulb-count" class="ulb-count"></span>
+      </div>
       <label class="date-label">From date<input id="from-day" type="date" required></label>
       <label class="date-label">To date<input id="to-day" type="date" required></label>
       <button id="submit" class="button primary" type="submit">Fetch &amp; check</button>
@@ -54,8 +59,8 @@
   <template id="house-template">
     <article class="house-card">
       <div class="thumbs">
-        <figure><img class="qr-thumb" alt="Reference QR plate"><figcaption>QR plate</figcaption></figure>
-        <figure><img class="house-thumb" alt="Property"><figcaption>Property</figcaption></figure>
+        <figure><a class="photo-link"><img class="qr-thumb" alt="Reference QR plate"></a><figcaption>QR plate</figcaption></figure>
+        <figure><a class="photo-link"><img class="house-thumb" alt="Property"></a><figcaption>Property</figcaption></figure>
       </div>
       <div class="house-info">
         <div class="house-top">
@@ -67,6 +72,6 @@
       </div>
     </article>
   </template>
-  <script src="/static/app.js?v=203" defer></script>
+  <script src="/static/app.js?v=205" defer></script>
 </body>
 </html>

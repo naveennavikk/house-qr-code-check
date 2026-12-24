@@ -1,0 +1,55 @@
+Loading weights:   0%|          | 0/978 [00:00<?, ?it/s]Loading weights: 100%|██████████| 978/978 [00:00<00:00, 18113.38it/s]
+/home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/.venv/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+RESULT sample 1 v4 accepted 1 manual 0 rejected 0  err 0
+RESULT sample 1 v6 accepted 1 manual 0 rejected 0  err 0
+RESULT good 66 v4 accepted 51 manual 10 rejected 5  err 0
+RESULT good 66 v6 accepted 55 manual 6 rejected 5  err 0
+   good D279011 | MANUAL -> ACCEPTED | 
+   good D273416 | MANUAL -> ACCEPTED | 
+   good D273148 | MANUAL -> ACCEPTED | 
+   good D273116 | MANUAL -> ACCEPTED | 
+RESULT faulty 130 v4 accepted 4 manual 11 rejected 115  labelled remark 42 err 0
+RESULT faulty 130 v6 accepted 2 manual 8 rejected 120  labelled remark 44 err 0
+   faulty J2389 | MANUAL -> The nails are not fixed properly. Please fix  | Nails Not Proper
+   faulty A472056 | MANUAL -> The nails are not fixed properly. Please fix  | Rescan Scanify Image
+   faulty A629731 | The nails are not fixed properly. Please fix  -> MANUAL | WRITE HOUSE ID NO. ON PLATE WITH MARKER
+   faulty I101397 | MANUAL -> Mark owner plates as O and rental plates as R | Write O for owner and R1, R2 for Rent
+   faulty I109509 | MANUAL -> Mark owner plates as O and rental plates as R | Nails Not Proper
+   faulty E568543 | Please remove the QR plate from its current s -> Please stick the plate properly. | Rescan Scanify Image
+   faulty I219000 | ACCEPTED -> MANUAL | Rescan Scanify Image
+   faulty I780257 | ACCEPTED -> MANUAL | Nails Not Proper
+   faulty E587525 | Remove the QR plate from the banner and place -> Please stick the plate properly. | REMOVE DUSTBIN STICKER
+   faulty K3990 | The plate was damaged after installation. Ple -> Please remove the QR plate from its current s | Nails Not Proper
+   faulty I801355 | MANUAL -> The plate was damaged after installation. Ple | Write O for owner and R1, R2 for Rent
+   faulty H36568 | The nails are not fixed properly. Please fix  -> Please remove the QR plate from its current s | GAP BETWEEN PLATE AND WALL
+   faulty I113386 | MANUAL -> Please remove the QR plate from its current s | Rescan Scanify Image
+   faulty I95346 | Please remove the QR plate from its current s -> Mark owner plates as O and rental plates as R | REMOVE PLATES
+   faulty E261836 | Please remove the QR plate from its current s -> Please rescan the Scanify image clearly. | Rescan Scanify Image
+RESULT live04 20 v4 accepted 0 manual 3 rejected 17  err 0
+RESULT live04 20 v6 accepted 0 manual 2 rejected 18  err 0
+   live04 F393179 | MANUAL -> Please stick the plate properly. | 
+   live04 F393180 | Please rescan the Scanify image clearly. -> MANUAL | 
+   live04 F393181 | MANUAL -> Please remove the QR plate from its current s | 
+   live04 F393183 | Please remove the QR plate from its current s -> The property image is not proper. Please send | 
+RESULT field 293 v4 accepted 80 manual 28 rejected 185  err 0
+RESULT field 293 v6 accepted 77 manual 27 rejected 189  err 0
+   field H560634 | ACCEPTED -> MANUAL | 
+   field G578054 | Please remove the QR plate from its current s -> Please stick the plate properly. | 
+   field H444000 | Please remove the QR plate from its current s -> Mark owner plates as O and rental plates as R | 
+   field H558118 | The nails are not fixed properly. Please fix  -> Please rescan the Scanify image clearly. | 
+   field H445988 | The nails are not fixed properly. Please fix  -> Mark owner plates as O and rental plates as R | 
+   field H557168 | The nails are not fixed properly. Please fix  -> Please rescan the Scanify image clearly. | 
+   field H443969 | The nails are not fixed properly. Please fix  -> Please rescan the Scanify image clearly. | 
+   field H447001 | Remove the QR plate from the banner and place -> Please stick the plate properly. | 
+   field H600310 | The nails are not fixed properly. Please fix  -> Please stick the plate properly. | 
+   field H560458 | MANUAL -> Mark owner plates as O and rental plates as R | 
+   field G579304 | There is a gap between the plate and the wall -> The nails are not fixed properly. Please fix  | 
+   field H445587 | The nails are not fixed properly. Please fix  -> Please remove the QR plate from its current s | 
+   field I354154 | The nails are not fixed properly. Please fix  -> The plate was damaged after installation. Ple | 
+   field I304780 | MANUAL -> Please remove the QR plate from its current s | 
+   field I306919 | ACCEPTED -> The nails are not fixed properly. Please fix  | 
+   field I314354 | MANUAL -> Mark owner plates as O and rental plates as R | 
+   field I388963 | ACCEPTED -> MANUAL | 
+   field I309597 | Please remove the QR plate from its current s -> Please stick the plate properly. | 
+FINISHED

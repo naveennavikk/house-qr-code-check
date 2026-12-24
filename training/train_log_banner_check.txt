@@ -1,0 +1,8 @@
+positive pairs 24, negative pairs 1691
+encoder device cuda:0
+5-fold CV, threshold 0.5: positives caught 12/24, other pairs flagged 10/1691
+5-fold CV, threshold 0.7: positives caught 10/24, other pairs flagged 7/1691
+5-fold CV, threshold 0.8: positives caught 6/24, other pairs flagged 3/1691
+5-fold CV, threshold 0.9: positives caught 5/24, other pairs flagged 1/1691
+5-fold CV, threshold 0.95: positives caught 4/24, other pairs flagged 1/1691
+saved models/banner_check/probe.json

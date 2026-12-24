@@ -44,26 +44,59 @@ function addBatchTime(message) {
 
 fromInput.value = toInput.value = new Date().toISOString().slice(0, 10);
 
+const ulbSearch = document.querySelector("#ulb-search");
+const ulbCount = document.querySelector("#ulb-count");
+let allUlbs = [];
+
+const normalize = (text) => String(text).toLowerCase().replace(/\s+/g, " ").trim();
+
+function renderUlbs(keepValue) {
+  const words = normalize(ulbSearch.value).split(" ").filter(Boolean);
+  const matches = allUlbs.filter((u) => {
+    const text = normalize(`${u.name} ${u.appId}`);
+    return words.every((w) => text.includes(w));
+  });
+  const placeholder = new Option(matches.length ? "Select a ULB…" : "No ULB matches the search", "");
+  placeholder.disabled = true;
+  ulbSelect.replaceChildren(placeholder, ...matches.map((u) => new Option(`${u.name.replace(/\s+/g, " ")} (${u.appId})`, u.appId)));
+  if (matches.length === 1) ulbSelect.value = String(matches[0].appId);
+  else ulbSelect.value = matches.some((u) => String(u.appId) === keepValue) ? keepValue : "";
+  ulbCount.textContent = words.length ? `${matches.length} of ${allUlbs.length} ULBs` : `${allUlbs.length} ULBs`;
+  saveUlb();
+}
+
+function saveUlb() {
+  if (!ulbSelect.value) return;
+  try { localStorage.setItem(ULB_KEY, ulbSelect.value); } catch {}
+}
+
 async function loadUlbs() {
   try {
     const response = await fetch("/api/ulbs");
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail || `Request failed (${response.status})`);
+    allUlbs = payload;
     let saved = null;
     try { saved = localStorage.getItem(ULB_KEY); } catch {}
-    const placeholder = new Option("Select a ULB…", "");
-    placeholder.disabled = true;
-    ulbSelect.replaceChildren(placeholder, ...payload.map((u) => new Option(`${u.name} (${u.appId})`, u.appId)));
-    ulbSelect.value = payload.some((u) => String(u.appId) === saved) ? saved : "";
+    renderUlbs(saved);
   } catch (error) {
     ulbSelect.replaceChildren(new Option("Could not load ULBs", ""));
     showError(`Could not load the ULB list: ${error.message}`);
   }
 }
 
-ulbSelect.addEventListener("change", () => {
-  try { localStorage.setItem(ULB_KEY, ulbSelect.value); } catch {}
+ulbSearch.addEventListener("input", () => renderUlbs(ulbSelect.value));
+ulbSearch.addEventListener("keydown", (event) => {
+  // Enter in the search box picks the first match instead of submitting the form.
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  if (!ulbSelect.value && ulbSelect.options.length > 1) {
+    ulbSelect.selectedIndex = 1;
+    saveUlb();
+  }
+  ulbSelect.focus();
 });
+ulbSelect.addEventListener("change", saveUlb);
 loadUlbs();
 
 function bump(selector) {
@@ -78,9 +111,17 @@ function resetSummary(total) {
   filters.classList.remove("hidden");
 }
 
-function setImage(img, src) {
+function setImage(img, src, photoUrl) {
   if (src) img.src = src;
   else img.closest("figure").classList.add("empty");
+  // The picture is a small preview; clicking it opens the full-size original.
+  if (src && photoUrl) {
+    const link = img.closest("a");
+    link.href = photoUrl;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.title = "Open the full-size original photo";
+  }
 }
 
 function addHouse(house) {
@@ -89,8 +130,8 @@ function addHouse(house) {
   card.classList.add(KIND[status] || "failed");
   card.dataset.status = status;
   card.style.order = house.index;
-  setImage(card.querySelector(".qr-thumb"), house.qrThumb);
-  setImage(card.querySelector(".house-thumb"), house.houseThumb);
+  setImage(card.querySelector(".qr-thumb"), house.qrThumb, house.qrPhoto);
+  setImage(card.querySelector(".house-thumb"), house.houseThumb, house.housePhoto);
   card.querySelector(".house-id").textContent = `House ID ${house.houseId ?? "—"}`;
   card.querySelector(".house-no").textContent = house.houseNo || "(no house number)";
   card.querySelector(".badge").textContent = status;

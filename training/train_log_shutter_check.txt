@@ -1,0 +1,22 @@
+labelled photos found 2608 of 2608
+/home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/.venv/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+embedded 0
+embedded 480
+embedded 960
+embedded 1440
+embedded 1920
+embedded 2400
+on shutter: 597 shutter photos, 2011 others (214 viewed one by one)
+  CV >= 0.5: shutters found 585/597, false hits 29 (29 viewed)
+  CV >= 0.7: shutters found 571/597, false hits 9 (9 viewed)
+  CV >= 0.8: shutters found 554/597, false hits 2 (2 viewed)
+  CV >= 0.9: shutters found 511/597, false hits 0 (0 viewed)
+wall beside: 100 with a wall, 245 without, CV AUC 0.941
+  CV >= 0.5: walls found 85/100, shutters without a wall called wall 26/245
+  CV >= 0.7: walls found 70/100, shutters without a wall called wall 12/245
+  CV >= 0.8: walls found 60/100, shutters without a wall called wall 7/245
+  CV >= 0.85: walls found 56/100, shutters without a wall called wall 6/245
+  CV >= 0.9: walls found 46/100, shutters without a wall called wall 4/245
+C596645 on shutter [0.997] wall [0.969]
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/shutter_check

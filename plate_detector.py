@@ -24,11 +24,11 @@ class PlateDetector:
         # Ultralytics predictors are not thread-safe; the API calls this from a pool.
         self._lock = threading.Lock()
 
-    def detect(self, image: Image.Image, min_conf=0.05):
+    def detect(self, image: Image.Image, min_conf=0.05, imgsz=None):
         """Return [(confidence, [x1, y1, x2, y2]), ...] sorted by confidence."""
         rgb = np.asarray(image.convert("RGB"))[:, :, ::-1]  # ultralytics expects BGR arrays
         with self._lock:
-            result = self.model.predict(rgb, imgsz=self.imgsz, conf=min_conf, device=self.device, verbose=False)[0]
+            result = self.model.predict(rgb, imgsz=imgsz or self.imgsz, conf=min_conf, device=self.device, verbose=False)[0]
         boxes = [
             (float(c), [float(v) for v in xyxy])
             for c, xyxy in zip(result.boxes.conf.tolist(), result.boxes.xyxy.tolist())

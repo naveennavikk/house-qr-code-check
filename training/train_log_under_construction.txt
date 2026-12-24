@@ -1,0 +1,8 @@
+positive pairs 40, negative pairs 1617
+encoder device cuda:0
+5-fold CV, threshold 0.5: under construction caught 34/40, other pairs flagged 8/1617
+5-fold CV, threshold 0.7: under construction caught 33/40, other pairs flagged 6/1617
+5-fold CV, threshold 0.8: under construction caught 29/40, other pairs flagged 3/1617
+5-fold CV, threshold 0.9: under construction caught 27/40, other pairs flagged 2/1617
+5-fold CV, threshold 0.95: under construction caught 26/40, other pairs flagged 2/1617
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/under_construction/probe.json

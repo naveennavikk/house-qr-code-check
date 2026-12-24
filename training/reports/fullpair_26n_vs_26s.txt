@@ -1,0 +1,57 @@
+pairs: good 200 faulty 209
+Loading weights:   0%|          | 0/978 [00:00<?, ?it/s]Loading weights: 100%|██████████| 978/978 [00:00<00:00, 21635.40it/s]
+/home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/.venv/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+old good {'ACCEPTED': 146, 'MANUAL': 18, 'REJECTED': 36}
+old faulty {'REJECTED': 190, 'MANUAL': 14, 'ACCEPTED': 5}
+  good reject remarks: [('The plate is not shown in the property image.', 24), ('The property image is not proper. Please send a clear photo ', 6), ('Please rescan the Scanify image clearly.', 4), ('The nails are not fixed properly. Please fix the plate prope', 1), ('Please remove the QR plate from its current spot and place i', 1)]
+  faulty with its labelled remark: 64
+new good {'ACCEPTED': 152, 'REJECTED': 35, 'MANUAL': 13}
+new faulty {'REJECTED': 194, 'MANUAL': 13, 'ACCEPTED': 2}
+  good reject remarks: [('The plate is not shown in the property image.', 24), ('The property image is not proper. Please send a clear photo ', 6), ('Please rescan the Scanify image clearly.', 5)]
+  faulty with its labelled remark: 70
+CHANGED good D273115  | MANUAL -> ACCEPTED
+CHANGED good D277368  | MANUAL -> ACCEPTED
+CHANGED good D279011 Accept+ | MANUAL -> ACCEPTED
+CHANGED good D278133  | MANUAL -> ACCEPTED
+CHANGED good D277783  | MANUAL -> ACCEPTED
+CHANGED good D279179  | MANUAL -> Please rescan the Scanify image clearly.
+CHANGED good D277367  | The nails are not fixed properly. Please fix  -> MANUAL
+CHANGED good D279154  | ACCEPTED -> MANUAL
+CHANGED good D273439  | Please remove the QR plate from its current s -> MANUAL
+CHANGED good D278530  | MANUAL -> ACCEPTED
+CHANGED good D273119  | MANUAL -> ACCEPTED
+CHANGED faulty E587525 REMOVE DUSTBIN STICKER | Remove the QR plate from the banner and place -> Please remove the dustbin sticker.
+CHANGED faulty I95346 REMOVE PLATES | Please remove the QR plate from its current s -> Mark owner plates as O and rental plates as R
+CHANGED faulty I83357 REMOVE PLATES | Mark owner plates as O and rental plates as R -> Please remove the QR plate from its current s
+CHANGED faulty A626611 REMOVE PLATES | Please stick the plate properly. -> Please remove the QR plate from its current s
+CHANGED faulty H355885 REMOVE PLATES | The property image is not proper. Please send -> Please remove the QR plate from its current s
+CHANGED faulty H348868 REMOVE PLATES | Please remove the QR plate from its current s -> MANUAL
+CHANGED faulty C125250 WRITE HOUSE ID NO. ON PLA | Please remove the QR plate from its current s -> The nails are not fixed properly. Please fix 
+CHANGED faulty H369449 Write O for owner and R1, | The nails are not fixed properly. Please fix  -> MANUAL
+CHANGED faulty I103201 Write O for owner and R1, | MANUAL -> Mark owner plates as O and rental plates as R
+CHANGED faulty I101397 Write O for owner and R1, | MANUAL -> Mark owner plates as O and rental plates as R
+CHANGED faulty I334189 Stick plate properly | Please stick the plate properly. -> MANUAL
+CHANGED faulty E268875 Stick plate properly | Please stick the plate properly. -> Please remove the QR plate from its current s
+CHANGED faulty E377268 Stick plate properly | The nails are not fixed properly. Please fix  -> Mark owner plates as O and rental plates as R
+CHANGED faulty A237146 Nails Not Proper | Please remove the QR plate from its current s -> The nails are not fixed properly. Please fix 
+CHANGED faulty E568543 Rescan Scanify Image | Please remove the QR plate from its current s -> Please rescan the Scanify image clearly.
+CHANGED faulty A472056 Rescan Scanify Image | MANUAL -> Please rescan the Scanify image clearly.
+CHANGED faulty I109606 Rescan Scanify Image | Please rescan the Scanify image clearly. -> Please remove the QR plate from its current s
+CHANGED faulty E582798 Rescan Scanify Image | Please rescan the Scanify image clearly. -> The nails are not fixed properly. Please fix 
+CHANGED faulty I219000 Rescan Scanify Image | ACCEPTED -> Please rescan the Scanify image clearly.
+CHANGED faulty E261836 Rescan Scanify Image | Please remove the QR plate from its current s -> MANUAL
+CHANGED faulty E272543 Rescan Scanify Image | The nails are not fixed properly. Please fix  -> Please rescan the Scanify image clearly.
+CHANGED faulty A477054 Rescan Scanify Image | MANUAL -> Please rescan the Scanify image clearly.
+CHANGED faulty I113386 Rescan Scanify Image | MANUAL -> Please rescan the Scanify image clearly.
+CHANGED faulty A476142 Nails Not Proper | MANUAL -> Please rescan the Scanify image clearly.
+CHANGED faulty E374597 Nails Not Proper | MANUAL -> Please rescan the Scanify image clearly.
+CHANGED faulty I109509 Nails Not Proper | MANUAL -> Mark owner plates as O and rental plates as R
+CHANGED faulty I104083 Nails Not Proper | ACCEPTED -> MANUAL
+CHANGED faulty I105061 Nails Not Proper | ACCEPTED -> MANUAL
+CHANGED faulty E364614 Nails Not Proper | MANUAL -> The nails are not fixed properly. Please fix 
+CHANGED faulty A470652 Nails Not Proper | The nails are not fixed properly. Please fix  -> Please rescan the Scanify image clearly.
+CHANGED faulty K82115 PLATE MISSING AFTER INSTA | The nails are not fixed properly. Please fix  -> MANUAL
+CHANGED faulty H36568 GAP BETWEEN PLATE AND WAL | The nails are not fixed properly. Please fix  -> Please remove the QR plate from its current s
+CHANGED faulty K3990 Nails Not Proper | The plate was damaged after installation. Ple -> The wall is cracked. Please remove the plate.
+CHANGED faulty K216747 Nails Not Proper | The nails are not fixed properly. Please fix  -> MANUAL

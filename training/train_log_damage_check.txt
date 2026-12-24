@@ -1,0 +1,20 @@
+{'damaged': 43, 'accepted': 1427, 'other fault': 1466, 'live': 507}
+/home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/.venv/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+encoder device cuda:0
+5-fold CV, threshold 0.3: damaged caught 28/43, accepted flagged 11/1427, other faults flagged 58/1466, live flagged 2/507
+5-fold CV, threshold 0.4: damaged caught 24/43, accepted flagged 6/1427, other faults flagged 43/1466, live flagged 1/507
+5-fold CV, threshold 0.5: damaged caught 20/43, accepted flagged 3/1427, other faults flagged 30/1466, live flagged 1/507
+5-fold CV, threshold 0.6: damaged caught 17/43, accepted flagged 1/1427, other faults flagged 19/1466, live flagged 0/507
+5-fold CV, threshold 0.7: damaged caught 13/43, accepted flagged 0/1427, other faults flagged 13/1466, live flagged 0/507
+5-fold CV, threshold 0.8: damaged caught 12/43, accepted flagged 0/1427, other faults flagged 3/1466, live flagged 0/507
+5-fold CV, threshold 0.9: damaged caught 6/43, accepted flagged 0/1427, other faults flagged 2/1466, live flagged 0/507
+CV score HPSBA-I780928 , 01.jpg 0.334
+CV score HPSBA-K86415, 1 sola.jfif 0.255
+CV score HPSBA-K183094.1.jfif 0.598
+CV score HPSBA-K233879.1.jfif 0.58
+CV score HPSBA-K183047.1.jfif 0.531
+CV score HPSBA-F393192_QRCodeImage.jpg 0.002
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/damage_check/probe.json
+reasons, 5-fold CV: 15/38 correct ({'scratched': 8, 'torn': 14, 'holes': 16})
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/damage_check/reasons.json

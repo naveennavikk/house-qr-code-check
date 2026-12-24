@@ -1,0 +1,13 @@
+/home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/.venv/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+stall 132
+live 507
+accepted 600
+other 309
+5-fold CV, threshold 0.3: stall 114/132, live 6/507, accepted 18/600, other 15/309
+5-fold CV, threshold 0.5: stall 109/132, live 4/507, accepted 13/600, other 12/309
+5-fold CV, threshold 0.7: stall 98/132, live 3/507, accepted 11/600, other 10/309
+5-fold CV, threshold 0.8: stall 92/132, live 2/507, accepted 5/600, other 8/309
+others flagged at 0.8: [('live', 'HPSBA-F393183_HouseImage.jpg', 0.98), ('live', 'HPSBA-F543026_HouseImage.jpg', 0.88), ('accepted', 'HPSBA-D277891-House.jpeg', 0.9), ('accepted', 'HPSBA-D273061-House.jpeg', 0.8), ('accepted', 'HPSBA-D273061-House.jpeg', 0.8), ('accepted', 'HPSBA-D273067.jpeg', 0.82), ('accepted', 'HPSBA-D273201-House.jpeg', 0.9), ('other', 'HPSBA-A474277 , 02.jpg', 0.95), ('other', 'HPSBA-I218933,02.jpg', 0.94), ('other', 'HPSBA-A590991 , 02.jpg', 0.84), ('other', 'HPSBA-B156067 , 02.jpg', 0.99), ('other', 'HPSBA-A171302 , 02.jpg', 0.94), ('other', 'HPSBA-B155768 , 02.jpg', 0.81), ('other', 'HPSBA-D503101 , 02.jpg', 0.91), ('other', 'HPSBA-A240381.2.jfif', 0.97)]
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/stall_check/probe.json
+FINISHED
