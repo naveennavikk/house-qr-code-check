@@ -1,0 +1,10 @@
+houses 1155: stick 70 (glued off-wall 51), Accept 1085 (glued off-wall 517)
+  t=0.8 shutter<0.8: stick caught 21/51 | Accept flagged 4/517
+  t=0.8 shutter<2: stick caught 27/51 | Accept flagged 14/517
+  t=0.85 shutter<0.8: stick caught 20/51 | Accept flagged 3/517
+  t=0.85 shutter<2: stick caught 24/51 | Accept flagged 10/517
+  t=0.9 shutter<0.8: stick caught 18/51 | Accept flagged 0/517
+  t=0.9 shutter<2: stick caught 21/51 | Accept flagged 5/517
+  t=0.95 shutter<0.8: stick caught 12/51 | Accept flagged 0/517
+  t=0.95 shutter<2: stick caught 13/51 | Accept flagged 2/517
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/stick_check/probe.json

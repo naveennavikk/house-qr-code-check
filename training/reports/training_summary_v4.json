@@ -1,0 +1,18 @@
+{
+  "epochs": 40,
+  "image_size": 224,
+  "models": {
+    "yolo26n_cls": {
+      "weights": "models/v4/yolo26n_cls_best.pt",
+      "seconds": 106.8,
+      "test_top1": 0.807947039604187,
+      "test_top5": 0.9701986908912659
+    },
+    "yolo11n_cls": {
+      "weights": "models/v4/yolo11n_cls_best.pt",
+      "seconds": 129.2,
+      "test_top1": 0.7748344540596008,
+      "test_top5": 0.9602649211883545
+    }
+  }
+}

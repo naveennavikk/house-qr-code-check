@@ -1,0 +1,19 @@
+{'damaged': 44, 'accepted': 1427, 'other fault': 1590, 'live': 507, 'ulb': 96}
+5-fold CV, threshold 0.3: damaged caught 28/44, accepted flagged 10/1427, other faults flagged 56/1590, live flagged 2/507, ULB flagged 6/96
+5-fold CV, threshold 0.4: damaged caught 25/44, accepted flagged 6/1427, other faults flagged 43/1590, live flagged 0/507, ULB flagged 5/96
+5-fold CV, threshold 0.5: damaged caught 21/44, accepted flagged 5/1427, other faults flagged 30/1590, live flagged 0/507, ULB flagged 0/96
+5-fold CV, threshold 0.6: damaged caught 17/44, accepted flagged 0/1427, other faults flagged 20/1590, live flagged 0/507, ULB flagged 0/96
+5-fold CV, threshold 0.7: damaged caught 12/44, accepted flagged 0/1427, other faults flagged 12/1590, live flagged 0/507, ULB flagged 0/96
+5-fold CV, threshold 0.8: damaged caught 10/44, accepted flagged 0/1427, other faults flagged 7/1590, live flagged 0/507, ULB flagged 0/96
+5-fold CV, threshold 0.9: damaged caught 6/44, accepted flagged 0/1427, other faults flagged 1/1590, live flagged 0/507, ULB flagged 0/96
+CV score HPSBA-I780928 , 01.jpg 0.457
+CV score HPSBA-I872325.jpg 0.535
+CV score HPSBA-K86415, 1 sola.jfif 0.341
+CV score HPSBA-K183094.1.jfif 0.581
+CV score HPSBA-K233879.1.jfif 0.499
+CV score HPSBA-K183047.1.jfif 0.488
+CV score HPSBA-F393192_QRCodeImage.jpg 0.001
+CV score HPSBA-I872117.jpg 0.276
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/damage_check/probe.json
+reasons, 5-fold CV: 16/39 correct ({'scratched': 8, 'torn': 14, 'holes': 17})
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/damage_check/reasons.json

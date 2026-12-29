@@ -1,0 +1,8 @@
+shop>=0.3: shop 93/101, live 13/507, accepted 42/500
+shop>=0.5: shop 88/101, live 6/507, accepted 28/500
+shop>=0.7: shop 79/101, live 4/507, accepted 17/500
+shop>=0.8: shop 69/101, live 3/507, accepted 12/500
+shop>=0.9: shop 58/101, live 2/507, accepted 6/500
+live flagged at 0.5: [('C3090', 0.53), ('C3410', 0.89), ('F392896', 0.79), ('F392897', 0.51), ('F392898', 0.96), ('F393188', 0.96)]
+F543074 etc: [('C3085', 0.03), ('F542388', 0.01), ('F542390', 0.0), ('F543021', 0.0), ('F543074', 0.0)]
+saved models/shop_check/probe.json

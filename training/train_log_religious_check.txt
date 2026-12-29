@@ -1,0 +1,13 @@
+/home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/.venv/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+religious 10
+live 507
+accepted 600
+other 432
+5-fold CV, threshold 0.3: religious 8/10, live 3/507, accepted 3/600, other 2/432
+5-fold CV, threshold 0.5: religious 7/10, live 1/507, accepted 1/600, other 0/432
+5-fold CV, threshold 0.7: religious 7/10, live 1/507, accepted 0/600, other 0/432
+religious CV scores: [('HPSBA-F134831,02.jpg', 0.97), ('HPSBA-F135293,02.jpg', 0.95), ('HPSBA-H374136,02.jpg', 0.99), ('HPSBA-C262962,02.jpg', 0.0), ('HPSBA-H352459,02.jpg', 0.44), ('HPSBA-C413158,02.jpg', 0.91), ('HPSBA-C399133,02.jpg', 0.98), ('HPSBA-C403828,02.jpg', 0.99), ('HPSBA-C400771,02.jpg', 0.72), ('HPSBA-A676989,02.jpg', 0.05)]
+others flagged at 0.5: [('live', 'HPSBA-C2936_HouseImage.jpg', 0.72), ('accepted', 'HPSBA-I297056-House.jpeg', 0.61)]
+saved /home/rik/Downloads/QR-plate-match-and-inspect-with-C-main/models/religious_check/probe.json
+FINISHED

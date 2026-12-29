@@ -12,7 +12,9 @@ from pathlib import Path
 from ultralytics import YOLO
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data" / "prepared"
+DATA = Path(os.getenv("QR_TRAIN_DATA", HERE / "data" / "prepared"))
+# QR_TRAIN_DEVICE: "cpu" (default) or a GPU index such as "0".
+DEVICE = os.getenv("QR_TRAIN_DEVICE", "cpu")
 # QR_TRAIN_TAG keeps a new training round separate from earlier runs/weights.
 TAG = os.getenv("QR_TRAIN_TAG", "")
 OUT_MODELS = HERE / "models" / TAG if TAG else HERE / "models"
@@ -57,14 +59,14 @@ def main():
             model = YOLO(str(local) if local.is_file() else checkpoint)
             model.train(
                 data=str(DATA), epochs=EPOCHS, imgsz=IMAGE_SIZE, batch=BATCH,
-                device="cpu", workers=0, patience=PATIENCE, project=str(RUNS),
+                device=DEVICE, workers=0, patience=PATIENCE, project=str(RUNS),
                 name=run_name, exist_ok=True, plots=True, amp=False, seed=42,
                 fliplr=0.0,  # plates carry text; mirrored text is unrealistic
             )
         if not dest.is_file():
             shutil.copy2(RUNS / run_name / "weights" / "best.pt", dest)
         metrics = YOLO(str(dest)).val(data=str(DATA), split="test", imgsz=IMAGE_SIZE,
-                                       batch=BATCH, device="cpu", workers=0, plots=False)
+                                       batch=BATCH, device=DEVICE, workers=0, plots=False)
         report["models"][run_name] = {
             "weights": str(dest.relative_to(HERE)),
             "seconds": round(time.time() - started, 1),
