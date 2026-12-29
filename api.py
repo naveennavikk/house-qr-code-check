@@ -1712,8 +1712,8 @@ def batch_endpoint_help():
 
 
 # ---------------------------------------------------------------------------
-# Houses from the ICTSBM house details API (house_source.py): every house of a
-# day is fetched server side and run through process_pair, exactly like a
+# Houses from the ICTSBM house details API (house_source.py): the houses
+# of the chosen days are fetched server side one page at a time and run through process_pair, exactly like a
 # POST /api/inspect request. Results are streamed to the page one line (JSON)
 # per house as soon as each house is checked; nothing is written back.
 
@@ -1835,13 +1835,16 @@ def check_house(index: int, record: dict) -> dict:
 
 
 HOUSE_BATCH_SIZE = int(os.getenv("HOUSE_BATCH_SIZE", "100"))
+HOUSE_PAGE_SIZE = int(os.getenv("HOUSE_PAGE_SIZE", "10"))
 
 
-def stream_house_checks(records: list[dict]):
-    """Check the houses in batches of HOUSE_BATCH_SIZE; one JSON line per house and per finished batch."""
+def stream_house_checks(page: dict):
+    """Check one page of houses in batches of HOUSE_BATCH_SIZE; one JSON line per house and per finished batch."""
+    records = page["records"]
+    paging = {k: v for k, v in page.items() if k != "records"}
     total_started = time.perf_counter()
     batches = [records[i:i + HOUSE_BATCH_SIZE] for i in range(0, len(records), HOUSE_BATCH_SIZE)]
-    yield json.dumps({"type": "start", "count": len(records), "batchSize": HOUSE_BATCH_SIZE, "batches": len(batches)}) + "\n"
+    yield json.dumps({"type": "start", "count": len(records), "batchSize": HOUSE_BATCH_SIZE, "batches": len(batches), **paging}) + "\n"
     pending = set()
     try:
         for number, batch in enumerate(batches, start=1):
@@ -1884,14 +1887,16 @@ def check_houses(
     from_day: date = Query(alias="fromDate"),
     to_day: date | None = Query(None, alias="toDate"),
     search: str = Query("", alias="search"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(HOUSE_PAGE_SIZE, alias="pageSize", ge=1, le=100),
 ):
-    """Fetch the houses between fromDate and toDate from the house API and check every one
-    (streamed, one JSON line per house)."""
+    """Fetch one page of the houses between fromDate and toDate from the house API and check them
+    (streamed, one JSON line per house; the "start" line has the total number of houses and pages)."""
     to_day = to_day or from_day
     if to_day < from_day:
         raise HTTPException(422, "toDate must not be before fromDate.")
     try:
-        records = fetch_houses(from_day, to_day, search, app_id)
+        houses = fetch_houses(from_day, to_day, search, app_id, page, page_size)
     except SourceError as exc:
         raise HTTPException(502, str(exc)) from None
-    return StreamingResponse(stream_house_checks(records), media_type="application/x-ndjson")
+    return StreamingResponse(stream_house_checks(houses), media_type="application/x-ndjson")

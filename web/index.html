@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10151f">
   <title>QR Plate House Check</title>
-  <link rel="stylesheet" href="/static/styles.css?v=206">
+  <link rel="stylesheet" href="/static/styles.css?v=208">
 </head>
 <body>
   <main class="shell">
@@ -36,7 +36,7 @@
     </form>
 
     <div id="summary" class="summary hidden" aria-live="polite">
-      <span class="chip total"><b id="n-done">0</b> / <b id="n-total">0</b> checked</span>
+      <span class="chip total"><b id="n-done">0</b> / <b id="n-total">0</b> checked on this page</span>
       <span class="chip approved"><b id="n-accepted">0</b> Accepted</span>
       <span class="chip rejected"><b id="n-rejected">0</b> Rejected</span>
       <span class="chip manual"><b id="n-manual">0</b> Manual review</span>
@@ -53,6 +53,16 @@
     </div>
 
     <div id="results" class="house-list"></div>
+    <nav id="pager" class="pager hidden" aria-label="Pages of houses">
+      <span id="page-range" class="muted" aria-live="polite"></span>
+      <div class="pager-controls">
+        <button type="button" class="pager-button" data-page="first">First</button>
+        <button type="button" class="pager-button" data-page="previous">Previous</button>
+        <label class="pager-label">Page <input id="page-number" type="number" min="1" step="1" inputmode="numeric" aria-label="Page number"> of <b id="page-count">1</b></label>
+        <button type="button" class="pager-button" data-page="next">Next</button>
+        <button type="button" class="pager-button" data-page="last">Last</button>
+      </div>
+    </nav>
     <footer>Results are shown here only; nothing is written back to the house API.</footer>
   </main>
 
@@ -72,6 +82,6 @@
       </div>
     </article>
   </template>
-  <script src="/static/app.js?v=205" defer></script>
+  <script src="/static/app.js?v=206" defer></script>
 </body>
 </html>

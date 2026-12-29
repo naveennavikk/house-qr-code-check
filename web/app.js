@@ -20,6 +20,15 @@ let controller = null;
 let activeFilter = "all";
 let ticker = null;
 
+const pager = document.querySelector("#pager");
+const pageInput = document.querySelector("#page-number");
+const pageCount = document.querySelector("#page-count");
+const pageRange = document.querySelector("#page-range");
+let query = null; // ULB and dates of the last "Fetch & check"; the page buttons keep using them
+let currentPage = 1;
+let totalPages = 0;
+let checkedPages = new Map(); // finished pages, shown again without a new check
+
 function startTimer() {
   const started = performance.now();
   batchTimes.replaceChildren();
@@ -38,7 +47,7 @@ function stopTimer(finalSeconds) {
 
 function addBatchTime(message) {
   const item = document.createElement("span");
-  item.textContent = `Batch ${message.batch} (${message.count} houses): ${message.seconds} s`;
+  item.textContent = `Page ${currentPage} (${message.count} house${message.count === 1 ? "" : "s"}): ${message.seconds} s`;
   batchTimes.append(item);
 }
 
@@ -135,7 +144,7 @@ function addHouse(house) {
   card.querySelector(".house-id").textContent = `House ID ${house.houseId ?? "—"}`;
   card.querySelector(".house-no").textContent = house.houseNo || "(no house number)";
   card.querySelector(".badge").textContent = status;
-  const meta = [`User ${house.userId ?? "—"}`, `Batch ${house.batch ?? 1}`];
+  const meta = [`User ${house.userId ?? "—"}`, `Page ${currentPage}`];
   if (house.propertyType) meta.push(house.propertyType);
   if (house.employee) meta.push(house.employee);
   if (house.seconds !== undefined) meta.push(`${house.seconds}s`);
@@ -167,30 +176,79 @@ filters.addEventListener("click", (event) => {
 
 stopButton.addEventListener("click", () => controller?.abort());
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  controller = new AbortController();
-  submitButton.disabled = true;
-  submitButton.textContent = "Checking…";
-  stopButton.classList.remove("hidden");
+function showPager(start) {
+  totalPages = start.totalPages;
+  pageCount.textContent = totalPages;
+  pageInput.max = totalPages;
+  const first = (start.page - 1) * start.pageSize + 1;
+  pageRange.textContent = `Showing ${first} to ${first + start.count - 1} of ${start.totalRecords} houses`;
+  pager.classList.toggle("hidden", !start.count);
+  updatePagerButtons();
+}
+
+function updatePagerButtons() {
+  pageInput.value = currentPage;
+  for (const button of pager.querySelectorAll(".pager-button")) {
+    const back = button.dataset.page === "first" || button.dataset.page === "previous";
+    button.disabled = back ? currentPage <= 1 : currentPage >= totalPages;
+  }
+}
+
+function showMessage(message) {
+  if (message.type === "start") {
+    resetSummary(message.count);
+    showPager(message);
+    progress.textContent = message.count
+      ? `${query.ulbName}: checking page ${message.page} of ${message.totalPages}…`
+      : `${query.ulbName}: no houses found for these dates.`;
+  } else if (message.type === "house") {
+    addHouse(message);
+  } else if (message.type === "batch") {
+    addBatchTime(message);
+  } else if (message.type === "done") {
+    stopTimer(message.seconds);
+    if (results.childElementCount) progress.textContent = `${query.ulbName}: page ${currentPage} of ${totalPages} checked.`;
+  }
+}
+
+function setChecking(checking) {
+  submitButton.disabled = checking;
+  submitButton.textContent = checking ? "Checking…" : "Fetch & check";
+  stopButton.classList.toggle("hidden", !checking);
+}
+
+async function loadPage(page) {
+  controller?.abort(); // another page was chosen: stop checking the old one
+  controller = null;
+  stopTimer();
+  setChecking(false);
+  currentPage = page;
   results.replaceChildren();
+  batchTimes.replaceChildren();
+  updatePagerButtons();
+  if (checkedPages.has(page)) {
+    checkedPages.get(page).forEach(showMessage);
+    return;
+  }
+  const run = (controller = new AbortController());
+  const messages = [];
+  setChecking(true);
   summary.classList.add("hidden");
-  const ulbName = ulbSelect.selectedOptions[0]?.textContent || "";
-  progress.textContent = `Fetching houses for ${ulbName} from the house details API…`;
+  progress.textContent = `Fetching page ${page} for ${query.ulbName} from the house details API…`;
   startTimer();
   try {
-    const response = await fetch(`/api/houses/check?appId=${encodeURIComponent(ulbSelect.value)}&fromDate=${encodeURIComponent(fromInput.value)}&toDate=${encodeURIComponent(toInput.value)}`, {
-      signal: controller.signal,
-    });
+    const params = new URLSearchParams({ appId: query.appId, fromDate: query.fromDate, toDate: query.toDate, page });
+    const response = await fetch(`/api/houses/check?${params}`, { signal: run.signal });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.detail || `Request failed (${response.status})`);
+      throw new Error(typeof payload.detail === "string" ? payload.detail : `Request failed (${response.status})`);
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     for (;;) {
       const { value, done } = await reader.read();
+      if (run !== controller) return;
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let newline;
@@ -199,32 +257,53 @@ form.addEventListener("submit", async (event) => {
         buffer = buffer.slice(newline + 1);
         if (!line) continue;
         const message = JSON.parse(line);
-        if (message.type === "start") {
-          resetSummary(message.count);
-          progress.textContent = message.count
-            ? `${ulbName}: checking ${message.count} house${message.count === 1 ? "" : "s"} in ${message.batches} batch${message.batches === 1 ? "" : "es"} of up to ${message.batchSize}…`
-            : `${ulbName}: no houses found for these dates.`;
-        } else if (message.type === "house") {
-          addHouse(message);
-        } else if (message.type === "batch") {
-          addBatchTime(message);
-        } else if (message.type === "done") {
-          stopTimer(message.seconds);
-          progress.textContent = "All houses checked.";
-        }
+        messages.push(message);
+        showMessage(message);
+        if (message.type === "done") checkedPages.set(page, messages);
       }
     }
   } catch (error) {
+    if (run !== controller) return; // replaced by another page
     if (error.name === "AbortError") progress.textContent = "Stopped.";
     else {
       progress.textContent = "";
       showError(`Could not check houses: ${error.message}`);
     }
   } finally {
-    stopTimer();
-    submitButton.disabled = false;
-    submitButton.textContent = "Fetch & check";
-    stopButton.classList.add("hidden");
-    controller = null;
+    if (run === controller) {
+      stopTimer();
+      setChecking(false);
+      controller = null;
+    }
   }
+}
+
+function goToPage(page) {
+  if (!query || !totalPages) return;
+  const target = Math.min(Math.max(Math.trunc(page) || currentPage, 1), totalPages);
+  pageInput.value = target;
+  if (target === currentPage && (controller || checkedPages.has(target))) return;
+  loadPage(target);
+  form.scrollIntoView({ block: "start" });
+}
+
+pager.addEventListener("click", (event) => {
+  const button = event.target.closest(".pager-button");
+  if (!button) return;
+  goToPage({ first: 1, previous: currentPage - 1, next: currentPage + 1, last: totalPages }[button.dataset.page]);
+});
+pageInput.addEventListener("change", () => goToPage(Number(pageInput.value)));
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  query = {
+    appId: ulbSelect.value,
+    fromDate: fromInput.value,
+    toDate: toInput.value,
+    ulbName: ulbSelect.selectedOptions[0]?.textContent || "",
+  };
+  checkedPages = new Map();
+  totalPages = 0;
+  pager.classList.add("hidden");
+  loadPage(1);
 });

@@ -142,7 +142,7 @@ Send a JSON array (or `{"items": [...]}`) of up to 100 pairs in the same shape. 
 ### 4.3 House API helpers
 
 - `GET /api/ulbs` returns the ULB list.
-- `GET /api/houses/check?appId=3098&fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD` returns one JSON line per house as each is checked.
+- `GET /api/houses/check?appId=3098&fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD&page=1&pageSize=10` checks one page of houses (10 by default, `HOUSE_PAGE_SIZE`) and returns one JSON line per house as each is checked. The first line gives `totalRecords` and `totalPages`.
 
 ---
 

@@ -107,8 +107,12 @@ house number), and the page shows each house as soon as it is checked:
 house number, house ID, Accepted / Rejected / Manual review, and the remark.
 Results are only shown, not written back.
 
-Endpoints: `GET /api/ulbs` (ULB list) and `GET /api/houses/check?appId=3098&fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD` (one JSON line per house).
-The house API takes everything as request headers: `AppId`, `UserId`, `FromDate`, `ToDate`, `SearchString`.
+Houses are fetched and checked one page at a time, 10 per page. **First**, **Previous**,
+**Next**, **Last** and the page number box below the list open another page. A page
+that was fully checked is remembered until the next **Fetch & check**.
+
+Endpoints: `GET /api/ulbs` (ULB list) and `GET /api/houses/check?appId=3098&fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD&page=1&pageSize=10` (one JSON line per house; the first line has `totalRecords` and `totalPages`).
+The house API takes everything as request headers: `AppId`, `UserId`, `FromDate`, `ToDate`, `SearchString`, `PageNumber`, `PageSize`.
 
 Settings (environment variables, see `house_source.py`):
 
@@ -121,6 +125,7 @@ Settings (environment variables, see `house_source.py`):
 | `HOUSE_SOURCE_HEADERS` | none; JSON of extra headers |
 | `HOUSE_SOURCE_TIMEOUT` | `600` seconds (the house API can take minutes) |
 | `HOUSE_SOURCE_DATE_FORMAT` | `%Y-%m-%d` |
+| `HOUSE_PAGE_SIZE` | `10` (houses per page) |
 | `HOUSE_BATCH_SIZE` | `100` (houses checked per batch; the page shows each batch's time) |
 
 ```bash

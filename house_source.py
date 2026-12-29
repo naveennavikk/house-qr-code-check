@@ -7,7 +7,9 @@ Each record looks like:
    "QRStatus": null, "Remark": null, "qrEmpName": "...", "modified": "..."}
 
 The API is a GET whose parameters are all request headers:
-  AppId: 3098, UserId: -1, FromDate: 2025-06-01, ToDate: 2026-11-23, SearchString: ""
+  AppId: 3098, UserId: -1, FromDate: 2025-06-01, ToDate: 2026-11-23, SearchString: "",
+  PageNumber: 1, PageSize: 10
+It answers one page: {"Data": [records], "TotalRecords": 100, "TotalPages": 10, ...}
 
 Settings (environment variables):
   HOUSE_SOURCE_URL          API address (default: GetHouseDetailsByDate below)
@@ -86,7 +88,21 @@ def fetch_ulbs() -> list[dict]:
     return ulbs
 
 
-def fetch_houses(from_day: date, to_day: date, search: str = "", app_id: int | str | None = None) -> list[dict]:
+def _page(payload, page: int, page_size: int) -> dict:
+    """One page of records with the totals: {"records", "page", "pageSize", "totalRecords", "totalPages"}."""
+    records = _records(payload)
+    if isinstance(payload, dict) and isinstance(payload.get("TotalRecords"), int):
+        total = payload["TotalRecords"]
+    else:  # an API without paging sends every record at once
+        total = len(records)
+        records = records[(page - 1) * page_size:page * page_size]
+    return {"records": records, "page": page, "pageSize": page_size,
+            "totalRecords": total, "totalPages": -(-total // page_size)}
+
+
+def fetch_houses(from_day: date, to_day: date, search: str = "", app_id: int | str | None = None,
+                 page: int = 1, page_size: int = 10) -> dict:
+    """One page of the houses between two days (see _page)."""
     headers = {
         "Accept": "application/json",
         "AppId": str(app_id or APP_ID),
@@ -95,6 +111,8 @@ def fetch_houses(from_day: date, to_day: date, search: str = "", app_id: int | s
         "ToDate": to_day.strftime(DATE_FORMAT),
         "SearchString": search,
         **_headers(),
+        "PageNumber": str(page),
+        "PageSize": str(page_size),
     }
     request = urllib.request.Request(SOURCE_URL, headers=headers)
     range_text = f"{headers['FromDate']} to {headers['ToDate']}"
@@ -125,6 +143,6 @@ def fetch_houses(from_day: date, to_day: date, search: str = "", app_id: int | s
         except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
             raise SourceError(f"Could not reach the house API: {exc}") from None
     try:
-        return _records(json.loads(body))
+        return _page(json.loads(body), page, page_size)
     except json.JSONDecodeError:
         raise SourceError("The house API did not return JSON.") from None

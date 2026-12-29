@@ -41,3 +41,12 @@
 .photo-link{display:block;border-radius:7px}
 .photo-link[href]{cursor:zoom-in}
 .photo-link[href]:hover img,.photo-link[href]:focus-visible img{outline:2px solid #4aa8ff}
+
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px}
+.pager-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+.pager-button{padding:8px 12px;border:1px solid #3a4a60;border-radius:7px;background:#1a2738;color:#eaf2fc;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
+.pager-button:hover:not(:disabled){border-color:#4aa8ff}
+.pager-button:disabled{cursor:default;opacity:.45}
+.pager-label{display:flex;align-items:center;gap:7px;margin:0 6px;color:#c7d1de;font-size:13px}
+.pager-label input{width:68px;padding:7px 8px;border:1px solid #3a4a60;border-radius:7px;background:#101722;color:#eef3fa;font:inherit;text-align:center;color-scheme:dark}
+@media(max-width:640px){.pager-controls{width:100%;justify-content:space-between;gap:4px}.pager-button{padding:8px 7px;font-size:12px}.pager-label{gap:4px;margin:0;font-size:12px}.pager-label input{width:52px;padding:7px 4px}}
