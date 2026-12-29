@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10151f">
   <title>QR Plate House Check</title>
-  <link rel="stylesheet" href="/static/styles.css?v=208">
+  <link rel="stylesheet" href="/static/styles.css?v=209">
 </head>
 <body>
   <main class="shell">
@@ -35,8 +35,15 @@
       </div>
     </form>
 
+    <form id="search-form" class="search-row" role="search">
+      <label for="house-search">Search house ID</label>
+      <input id="house-search" type="search" placeholder="e.g. HPSBA-I872805" autocomplete="off" maxlength="500" required>
+      <button id="search-button" class="button secondary" type="submit">Search</button>
+      <button id="search-back" class="button secondary hidden" type="button">Back to page 1</button>
+    </form>
+
     <div id="summary" class="summary hidden" aria-live="polite">
-      <span class="chip total"><b id="n-done">0</b> / <b id="n-total">0</b> checked on this page</span>
+      <span class="chip total"><b id="n-done">0</b> / <b id="n-total">0</b> checked</span>
       <span class="chip approved"><b id="n-accepted">0</b> Accepted</span>
       <span class="chip rejected"><b id="n-rejected">0</b> Rejected</span>
       <span class="chip manual"><b id="n-manual">0</b> Manual review</span>
@@ -82,6 +89,6 @@
       </div>
     </article>
   </template>
-  <script src="/static/app.js?v=206" defer></script>
+  <script src="/static/app.js?v=207" defer></script>
 </body>
 </html>

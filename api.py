@@ -33,7 +33,7 @@ from religious_check import ReligiousPlaceChecker, StallChecker
 from faint_plate import FaintPlateFinder
 from house_checker import HouseDoorChecker
 from house_id import HouseIdReader, id_number, ids_match, normalize_id, plate_id_mismatch, series
-from house_source import SourceError, fetch_houses, fetch_ulbs
+from house_source import SourceError, fetch_houses, fetch_ulbs, parse_house_ids, search_houses
 from image_checks import OrientationChecker, banded_plate, image_difference, plate_closeup_fraction, plate_region_stats
 from matcher import HybridImageMatcher
 from nail_check import NailChecker, plate_crop, side_coverage, surface_features, surface_image
@@ -1804,6 +1804,7 @@ def check_house(index: int, record: dict) -> dict:
         "modified": record.get("modified"),
         "propertyType": record.get("PropertyType"),
         "masterId": record.get("MasterId"),
+        "page": record.get("page"),
         "qrThumb": thumbnail(record.get("QRCodeImage")),
         "houseThumb": thumbnail(record.get("HouseImage")),
         "qrPhoto": PHOTOS.add(record.get("QRCodeImage"), photo_name),
@@ -1900,3 +1901,40 @@ def check_houses(
     except SourceError as exc:
         raise HTTPException(502, str(exc)) from None
     return StreamingResponse(stream_house_checks(houses), media_type="application/x-ndjson")
+
+
+def stream_house_search(first: dict, steps):
+    """The search progress ("search" lines), then the checks of the houses found, as in stream_house_checks."""
+    step = first
+    try:
+        while "records" not in step:
+            yield json.dumps({"type": "search", **step}) + "\n"
+            step = next(steps)
+    except SourceError as exc:
+        yield json.dumps({"type": "error", "detail": str(exc)}) + "\n"
+        return
+    finally:
+        steps.close()  # page closed: stop reading the house API
+    yield from stream_house_checks(step)
+
+
+@app.get("/api/houses/search")
+def find_houses(
+    ids: str = Query(max_length=500),
+    app_id: int | None = Query(None, alias="appId"),
+    from_day: date = Query(alias="fromDate"),
+    to_day: date | None = Query(None, alias="toDate"),
+):
+    """Find houses by ID ("HPSBA-I872805", "I872805" or "872805"; several separated by commas) on any
+    page of the house API and check only those (streamed like /api/houses/check)."""
+    to_day = to_day or from_day
+    if to_day < from_day:
+        raise HTTPException(422, "toDate must not be before fromDate.")
+    try:
+        steps = search_houses(parse_house_ids(ids), from_day, to_day, app_id)
+        first = next(steps)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except SourceError as exc:
+        raise HTTPException(502, str(exc)) from None
+    return StreamingResponse(stream_house_search(first, steps), media_type="application/x-ndjson")

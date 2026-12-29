@@ -111,7 +111,12 @@ Houses are fetched and checked one page at a time, 10 per page. **First**, **Pre
 **Next**, **Last** and the page number box below the list open another page. A page
 that was fully checked is remembered until the next **Fetch & check**.
 
-Endpoints: `GET /api/ulbs` (ULB list) and `GET /api/houses/check?appId=3098&fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD&page=1&pageSize=10` (one JSON line per house; the first line has `totalRecords` and `totalPages`).
+**Search house ID** finds a house on any page of the chosen ULB and dates and checks only that
+house. Type `HPSBA-I872805`, `I872805` or `872805` (which also matches the House ID); separate
+several with commas. The house API ignores `SearchString`, so the server reads its pages itself:
+about 8 seconds per 100 houses read, and it stops as soon as a full house number is found.
+
+Endpoints: `GET /api/ulbs` (ULB list) and `GET /api/houses/check?appId=3098&fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD&page=1&pageSize=10` (one JSON line per house; the first line has `totalRecords` and `totalPages`). `GET /api/houses/search?ids=HPSBA-I872805&appId=...&fromDate=...&toDate=...` checks only the houses with these IDs.
 The house API takes everything as request headers: `AppId`, `UserId`, `FromDate`, `ToDate`, `SearchString`, `PageNumber`, `PageSize`.
 
 Settings (environment variables, see `house_source.py`):
@@ -126,6 +131,7 @@ Settings (environment variables, see `house_source.py`):
 | `HOUSE_SOURCE_TIMEOUT` | `600` seconds (the house API can take minutes) |
 | `HOUSE_SOURCE_DATE_FORMAT` | `%Y-%m-%d` |
 | `HOUSE_PAGE_SIZE` | `10` (houses per page) |
+| `HOUSE_SEARCH_WORKERS` | `4` (house API pages read at the same time by a search) |
 | `HOUSE_BATCH_SIZE` | `100` (houses checked per batch; the page shows each batch's time) |
 
 ```bash

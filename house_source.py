@@ -24,9 +24,12 @@ Settings (environment variables):
 import http.client
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
+from collections import OrderedDict
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date
 
 SOURCE_URL = os.getenv("HOUSE_SOURCE_URL", "https://weight.ictsbm.com/api/Get/GetHouseDetailsByDate")
@@ -146,3 +149,85 @@ def fetch_houses(from_day: date, to_day: date, search: str = "", app_id: int | s
         return _page(json.loads(body), page, page_size)
     except json.JSONDecodeError:
         raise SourceError("The house API did not return JSON.") from None
+
+
+# ---------------------------------------------------------------------------
+# Finding houses by ID. The house API ignores SearchString (December 2026), so
+# its pages are read here until every house is found.
+
+SEARCH_PAGE_SIZE = 10
+SEARCH_WORKERS = int(os.getenv("HOUSE_SEARCH_WORKERS", "4"))  # pages read at the same time
+MAX_SEARCH_IDS = 20
+_ID_RE = re.compile(r"([A-Z]{2}SBA)?[\s-]*([A-Z]?)-?(\d+)")
+# Where each house was last seen, so the next search in the same dates reads that page first.
+_seen_pages: OrderedDict[tuple, dict[int, list[tuple]]] = OrderedDict()
+
+
+def parse_house_ids(text: str) -> list[tuple[bool, str, str]]:
+    """The IDs in a search text as (is a house number, letter, digits).
+    "HPSBA-I872805" and "I872805" are house numbers; "872805" may also be a House ID."""
+    text = text.upper()
+    if not text.strip() or _ID_RE.sub("", text).strip(" ,;\t\r\n"):
+        raise ValueError("Enter a house ID, for example HPSBA-I872805.")
+    ids = list(dict.fromkeys((bool(prefix or letter), letter, digits) for prefix, letter, digits in _ID_RE.findall(text)))
+    if len(ids) > MAX_SEARCH_IDS:
+        raise ValueError(f"Search for up to {MAX_SEARCH_IDS} house IDs at a time.")
+    return ids
+
+
+def _key(record: dict) -> tuple[str, str, str]:
+    """(letter, digits, House ID) of a record."""
+    match = _ID_RE.fullmatch(str(record.get("ReferanceId") or "").strip().upper())
+    return (match[2], match[3], str(record.get("houseId"))) if match else ("", "", str(record.get("houseId")))
+
+
+def _is_house(wanted: tuple[bool, str, str], key: tuple[str, str, str]) -> bool:
+    exact, letter, digits = wanted
+    return (letter, digits) == key[:2] if exact else digits in key[1:]
+
+
+def search_houses(ids: list[tuple[bool, str, str]], from_day: date, to_day: date, app_id: int | str | None = None):
+    """Yields {"searched", "total"} while reading the pages, then {"records", "missing"} once.
+    Every record found has its page number in "page"."""
+    def read(page):
+        return fetch_houses(from_day, to_day, "", app_id, page, SEARCH_PAGE_SIZE)
+
+    where = (str(app_id or APP_ID), from_day, to_day)
+    seen = _seen_pages.setdefault(where, {})
+    _seen_pages.move_to_end(where)
+    while len(_seen_pages) > 20:
+        _seen_pages.popitem(last=False)
+
+    likely = [page for page, keys in list(seen.items()) if any(_is_house(i, k) for i in ids for k in keys)]
+    found: dict[str, dict] = {}
+    left = set(ids)
+    searched = 0
+    pool = ThreadPoolExecutor(SEARCH_WORKERS)
+    try:
+        pending = {pool.submit(read, page) for page in (likely or [1])[:SEARCH_WORKERS]}
+        started = set(likely[:SEARCH_WORKERS] or [1])
+        queue = None
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                result = future.result()
+                keys = [_key(record) for record in result["records"]]
+                seen[result["page"]] = keys
+                searched += len(keys)
+                for record, key in zip(result["records"], keys):
+                    hits = {i for i in ids if _is_house(i, key)}
+                    if hits:
+                        left -= hits
+                        found[key[2]] = {**record, "page": result["page"]}
+                if queue is None:
+                    queue = iter([p for p in range(1, result["totalPages"] + 1) if p not in started])
+                yield {"searched": searched, "total": result["totalRecords"]}
+            # Bare numbers can belong to several houses, so for them every page is read.
+            if not left and all(exact for exact, _, _ in ids):
+                break
+            while len(pending) < SEARCH_WORKERS and (page := next(queue, None)) is not None:
+                pending.add(pool.submit(read, page))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    missing = [("HPSBA-" if exact else "") + letter + digits for exact, letter, digits in ids if (exact, letter, digits) in left]
+    yield {"records": sorted(found.values(), key=lambda r: r["page"]), "missing": missing}

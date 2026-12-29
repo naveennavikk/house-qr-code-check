@@ -20,6 +20,10 @@ let controller = null;
 let activeFilter = "all";
 let ticker = null;
 
+const searchForm = document.querySelector("#search-form");
+const searchInput = document.querySelector("#house-search");
+const searchButton = document.querySelector("#search-button");
+const searchBack = document.querySelector("#search-back");
 const pager = document.querySelector("#pager");
 const pageInput = document.querySelector("#page-number");
 const pageCount = document.querySelector("#page-count");
@@ -27,6 +31,7 @@ const pageRange = document.querySelector("#page-range");
 let query = null; // ULB and dates of the last "Fetch & check"; the page buttons keep using them
 let currentPage = 1;
 let totalPages = 0;
+let searching = false; // the list shows search results instead of a page
 let checkedPages = new Map(); // finished pages, shown again without a new check
 
 function startTimer() {
@@ -47,7 +52,7 @@ function stopTimer(finalSeconds) {
 
 function addBatchTime(message) {
   const item = document.createElement("span");
-  item.textContent = `Page ${currentPage} (${message.count} house${message.count === 1 ? "" : "s"}): ${message.seconds} s`;
+  item.textContent = `${searching ? "Search" : `Page ${currentPage}`} (${message.count} house${message.count === 1 ? "" : "s"}): ${message.seconds} s`;
   batchTimes.append(item);
 }
 
@@ -144,7 +149,7 @@ function addHouse(house) {
   card.querySelector(".house-id").textContent = `House ID ${house.houseId ?? "—"}`;
   card.querySelector(".house-no").textContent = house.houseNo || "(no house number)";
   card.querySelector(".badge").textContent = status;
-  const meta = [`User ${house.userId ?? "—"}`, `Page ${currentPage}`];
+  const meta = [`User ${house.userId ?? "—"}`, `Page ${house.page ?? currentPage}`];
   if (house.propertyType) meta.push(house.propertyType);
   if (house.employee) meta.push(house.employee);
   if (house.seconds !== undefined) meta.push(`${house.seconds}s`);
@@ -214,31 +219,86 @@ function showMessage(message) {
 function setChecking(checking) {
   submitButton.disabled = checking;
   submitButton.textContent = checking ? "Checking…" : "Fetch & check";
+  searchButton.disabled = checking;
   stopButton.classList.toggle("hidden", !checking);
 }
 
-async function loadPage(page) {
-  controller?.abort(); // another page was chosen: stop checking the old one
+function selectedQuery() {
+  return {
+    appId: ulbSelect.value,
+    fromDate: fromInput.value,
+    toDate: toInput.value,
+    ulbName: ulbSelect.selectedOptions[0]?.textContent || "",
+  };
+}
+
+function clearResults() {
+  controller?.abort(); // something else was chosen: stop the old check
   controller = null;
   stopTimer();
   setChecking(false);
-  currentPage = page;
   results.replaceChildren();
   batchTimes.replaceChildren();
+}
+
+function loadPage(page) {
+  clearResults();
+  searching = false;
+  searchBack.classList.add("hidden");
+  currentPage = page;
   updatePagerButtons();
   if (checkedPages.has(page)) {
     checkedPages.get(page).forEach(showMessage);
     return;
   }
-  const run = (controller = new AbortController());
+  progress.textContent = `Fetching page ${page} for ${query.ulbName} from the house details API…`;
+  const params = new URLSearchParams({ appId: query.appId, fromDate: query.fromDate, toDate: query.toDate, page });
   const messages = [];
+  streamHouses(`/api/houses/check?${params}`, (message) => {
+    messages.push(message);
+    showMessage(message);
+    if (message.type === "done") checkedPages.set(page, messages);
+  });
+}
+
+function searchHouses() {
+  clearResults();
+  searching = true;
+  pager.classList.add("hidden");
+  searchBack.classList.toggle("hidden", !query);
+  searchBack.textContent = `Back to page ${currentPage}`;
+  const { appId, fromDate, toDate, ulbName } = selectedQuery();
+  progress.textContent = `Searching all houses of ${ulbName}…`;
+  let missing = [];
+  streamHouses(`/api/houses/search?${new URLSearchParams({ appId, fromDate, toDate, ids: searchInput.value })}`, (message) => {
+    if (message.type === "search") {
+      progress.textContent = `Searching all houses of ${ulbName}: ${message.searched} of ${message.total}…`;
+    } else if (message.type === "start") {
+      missing = message.missing;
+      if (message.count) {
+        resetSummary(message.count);
+        progress.textContent = `Found ${message.count} house${message.count === 1 ? "" : "s"}. Checking…`;
+      }
+    } else if (message.type === "house") {
+      addHouse(message);
+    } else if (message.type === "batch") {
+      addBatchTime(message);
+    } else if (message.type === "done") {
+      const found = results.childElementCount;
+      const notFound = missing.length ? `Not found for ${ulbName} between these dates: ${missing.join(", ")}.` : "";
+      progress.textContent = `${found ? `${found} house${found === 1 ? "" : "s"} found and checked. ` : ""}${notFound}`.trim();
+    }
+  });
+}
+
+async function streamHouses(url, onMessage) {
+  const run = (controller = new AbortController());
   setChecking(true);
   summary.classList.add("hidden");
-  progress.textContent = `Fetching page ${page} for ${query.ulbName} from the house details API…`;
+  filters.classList.add("hidden");
   startTimer();
   try {
-    const params = new URLSearchParams({ appId: query.appId, fromDate: query.fromDate, toDate: query.toDate, page });
-    const response = await fetch(`/api/houses/check?${params}`, { signal: run.signal });
+    const response = await fetch(url, { signal: run.signal });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       throw new Error(typeof payload.detail === "string" ? payload.detail : `Request failed (${response.status})`);
@@ -257,13 +317,12 @@ async function loadPage(page) {
         buffer = buffer.slice(newline + 1);
         if (!line) continue;
         const message = JSON.parse(line);
-        messages.push(message);
-        showMessage(message);
-        if (message.type === "done") checkedPages.set(page, messages);
+        if (message.type === "error") throw new Error(message.detail);
+        onMessage(message);
       }
     }
   } catch (error) {
-    if (run !== controller) return; // replaced by another page
+    if (run !== controller) return; // replaced by another page or search
     if (error.name === "AbortError") progress.textContent = "Stopped.";
     else {
       progress.textContent = "";
@@ -296,14 +355,15 @@ pageInput.addEventListener("change", () => goToPage(Number(pageInput.value)));
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  query = {
-    appId: ulbSelect.value,
-    fromDate: fromInput.value,
-    toDate: toInput.value,
-    ulbName: ulbSelect.selectedOptions[0]?.textContent || "",
-  };
+  query = selectedQuery();
   checkedPages = new Map();
   totalPages = 0;
   pager.classList.add("hidden");
   loadPage(1);
 });
+
+searchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (form.reportValidity()) searchHouses(); // the search needs a ULB and dates too
+});
+searchBack.addEventListener("click", () => loadPage(currentPage));

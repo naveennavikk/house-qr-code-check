@@ -50,3 +50,6 @@
 .pager-label{display:flex;align-items:center;gap:7px;margin:0 6px;color:#c7d1de;font-size:13px}
 .pager-label input{width:68px;padding:7px 8px;border:1px solid #3a4a60;border-radius:7px;background:#101722;color:#eef3fa;font:inherit;text-align:center;color-scheme:dark}
 @media(max-width:640px){.pager-controls{width:100%;justify-content:space-between;gap:4px}.pager-button{padding:8px 7px;font-size:12px}.pager-label{gap:4px;margin:0;font-size:12px}.pager-label input{width:52px;padding:7px 4px}}
+.search-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px;font-size:13px;font-weight:700}
+.search-row input{flex:0 1 300px;min-width:0;padding:9px 10px;border:1px solid #3a4a60;border-radius:8px;background:#101722;color:#eef3fa;font:inherit;color-scheme:dark}
+@media(max-width:640px){.search-row label{width:100%}.search-row input{flex:1 1 160px}}
