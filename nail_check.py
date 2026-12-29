@@ -6,6 +6,8 @@
     loose   - a nail sticks out, is bent or has come out
     missing - one side nailed, the other side empty
     none    - both printed circles empty, no nail at all
+* one side alone (models/nail_side_out.pt and nail_side_zoom.pt, training/train_nail_side.py): out or flat, for a nail
+  that has come out beside a good one.
 * barcode: the QR code itself; models/nail_barcode.pt tells whether a nail is on it.
 * surface: the photo with the plate greyed out; models/nail_surface.json tells a wall, where
   nails are required, from a door, board, metal or tiles, where the plate may be glued.
@@ -26,6 +28,7 @@ MODELS = Path(__file__).resolve().parent / "models"
 LEFT, RIGHT, TOP, BOTTOM = -0.5, 2.3, -0.3, 1.275
 PLATE_SIZE = (640, 360)
 MODEL_SIDE = 320
+ZOOM_SIDE = 224  # input of the zoomed one-side model (zoomed_side_image)
 # Horizontal shifts (pixels of the straightened plate) averaged by NailChecker.check.
 SIDE_SHIFTS = (-8, 0, 8)
 
@@ -78,6 +81,17 @@ def side_strips(plate: np.ndarray):
     return region(plate, -0.42, 0.06, -0.02, 1.02), region(plate, 1.5, 2.08, -0.02, 1.02)
 
 
+def one_side_image(strip: np.ndarray) -> np.ndarray:
+    """One nail strip (right strips already mirrored) beside its own mirror image."""
+    return sides_image(strip, np.ascontiguousarray(strip[:, ::-1]))
+
+
+def zoomed_side_image(strip: np.ndarray) -> np.ndarray:
+    """The middle of one nail strip (right strips already mirrored), where the nail is, enlarged."""
+    h = strip.shape[0]
+    return cv2.resize(strip[round(0.2 * h):round(0.8 * h)], (ZOOM_SIDE, ZOOM_SIDE), interpolation=cv2.INTER_CUBIC)
+
+
 def barcode_image(plate: np.ndarray) -> np.ndarray:
     return cv2.resize(region(plate, -0.08, 1.08, -0.08, 1.08), (MODEL_SIDE, MODEL_SIDE), interpolation=cv2.INTER_CUBIC)
 
@@ -88,6 +102,8 @@ class NailChecker:
 
         self.sides_model = YOLO(str(MODELS / "nail_sides.pt"))
         self.barcode_model = YOLO(str(MODELS / "nail_barcode.pt"))
+        self.side_out_model = YOLO(str(MODELS / "nail_side_out.pt"))
+        self.side_zoom_model = YOLO(str(MODELS / "nail_side_zoom.pt"))
         self.device = device
         self._lock = threading.Lock()
 
@@ -100,9 +116,9 @@ class NailChecker:
         score = surface_features(house_checker, surface_image(image, box)) @ self.surface_weights + self.surface_bias
         return float(1 / (1 + np.exp(-score)))
 
-    def _predict(self, model, rgb) -> dict[str, float]:
+    def _predict(self, model, rgb, size=MODEL_SIDE) -> dict[str, float]:
         with self._lock:
-            output = model.predict(rgb[:, :, ::-1].copy(), imgsz=MODEL_SIDE, device=self.device, verbose=False)[0]
+            output = model.predict(rgb[:, :, ::-1].copy(), imgsz=size, device=self.device, verbose=False)[0]
         return {output.names[i]: float(p) for i, p in enumerate(output.probs.data.tolist())}
 
     def side_loose(self, plate: np.ndarray) -> tuple[float, float]:
@@ -121,6 +137,20 @@ class NailChecker:
             left.append(self._predict(self.sides_model, sides_image(strip_l, np.ascontiguousarray(strip_l[:, ::-1])))["loose"])
             right.append(self._predict(self.sides_model, sides_image(np.ascontiguousarray(strip_r[:, ::-1]), strip_r))["loose"])
         return float(np.mean(left)), float(np.mean(right))
+
+    def side_out(self, plate: np.ndarray, side: int) -> float:
+        """How likely the nail on one side (0 left, 1 right) has come out: the higher score of two
+        one-side models (training/train_nail_side.py), one on the whole strip and one zoomed on the
+        nail. They miss different nails: held out, 145 of 236 found together, 127 and 114 alone."""
+        whole, zoomed = [], []
+        for dx in SIDE_SHIFTS:
+            moved = plate if dx == 0 else cv2.warpAffine(
+                plate, np.float32([[1, 0, dx], [0, 1, 0]]), (plate.shape[1], plate.shape[0]), borderMode=cv2.BORDER_REPLICATE)
+            strip = side_strips(moved)[side]
+            strip = np.ascontiguousarray(strip[:, ::-1]) if side else strip
+            whole.append(self._predict(self.side_out_model, one_side_image(strip))["out"])
+            zoomed.append(self._predict(self.side_zoom_model, zoomed_side_image(strip), ZOOM_SIDE)["out"])
+        return float(max(np.mean(whole), np.mean(zoomed)))
 
     def check(self, plate: np.ndarray) -> tuple[dict[str, float], float]:
         """(probabilities of the side classes, probability of a nail on the barcode).

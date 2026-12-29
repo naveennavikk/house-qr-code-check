@@ -13,7 +13,8 @@ labelled photos correctly (Accept + every rejection folder).
 
 OCR reads the series letter "I" as "1" (and "O" as "0"), and some older IDs
 have no series letter at all ("HPSBA14240"), so IDs are compared with
-comparison_key(), which treats I/1 and O/0 as the same character.
+comparison_key(), which treats I/1 and O/0 as the same character, and ids_match(),
+which also accepts a digit that looks like the other ID's series letter (0 for G).
 """
 
 import os
@@ -25,7 +26,7 @@ import numpy as np
 from PIL import Image, ImageOps
 from rapidocr_onnxruntime import RapidOCR
 
-from plate_id import read_number
+from plate_id import prefix_is_read, read_number
 
 # CPU threads per OCR engine. The OCR runs alongside the matcher, so a small
 # number avoids the two fighting over cores (QR_OCR_THREADS overrides; 0 = all).
@@ -88,6 +89,24 @@ def comparison_key(house_id: str) -> str:
     return f"{prefix}-{number.translate(str.maketrans('IO', '10'))}"
 
 
+# Digits OCR reads in place of the series letter, and the letters they look like ("G221319" -> "0221319").
+LETTER_LOOKALIKES = {"0": "OGDCQ", "1": "IJLT", "2": "Z", "3": "BE", "4": "A", "5": "S", "6": "G", "8": "B"}
+
+
+def ids_match(first: str, second: str) -> bool:
+    """The same house ID, allowing for a series letter that OCR read as a similar digit.
+
+    The number must be identical, and two different letters never match.
+    """
+    a, b = comparison_key(first), comparison_key(second)
+    if a == b:
+        return True
+    (prefix_a, _, a), (prefix_b, _, b) = a.partition("-"), b.partition("-")
+    if prefix_a != prefix_b or a[1:] != b[1:]:
+        return False
+    return b[0] in LETTER_LOOKALIKES.get(a[0], "") or a[0] in LETTER_LOOKALIKES.get(b[0], "")
+
+
 class HouseIdReader:
     def __init__(self):
         # One OCR engine per thread, so both photos can be read in parallel.
@@ -100,11 +119,21 @@ class HouseIdReader:
             engine = self._local.engine = RapidOCR(**kwargs)
         return engine
 
-    def read(self, image: Image.Image) -> str | None:
+    def read_again(self, image: Image.Image) -> str | None:
+        """A second, slower reading of the stamp, enlarged 1.5 and 2 times; None unless both agree.
+
+        On small photos a letter can be misread at the original size (G221052, 609 px wide: "C221052").
+        """
+        first, second = self.read(image, 1.5), self.read(image, 2.0)
+        return first if first and first == second else None
+
+    def read(self, image: Image.Image, scale: float = 1.0) -> str | None:
         """Return the normalized house ID printed at the bottom-left, or None if unreadable."""
         image = ImageOps.exif_transpose(image).convert("RGB")
         w, h = image.size
         crop = np.asarray(image.crop((0, int(h * 0.76), int(w * 0.7), int(h * 0.96))))[:, :, ::-1]
+        if scale != 1.0:
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         # The stamped text is always upright, so the text-angle classifier is skipped.
         lines, _ = self._engine()(crop, use_cls=False)
         stamped = [
@@ -153,6 +182,10 @@ class HouseIdReader:
     def read_printed_number(self, strip: np.ndarray, number: str) -> float:
         """Share of the house number that OCR reads on a crop from plate_id.py (0 to 1)."""
         return read_number(self._engine(), strip, number)
+
+    def reads_prefix(self, strip: np.ndarray) -> bool:
+        """The letters "HPSBA" of the printed house ID are read without a mistake."""
+        return prefix_is_read(self._engine(), strip)
 
     def read_plate(self, image: Image.Image, stamp_id: str | None = None) -> list[str]:
         """IDs of the QR plates in the photo (reference photo).

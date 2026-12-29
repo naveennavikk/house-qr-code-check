@@ -20,7 +20,11 @@ on the damaged plates labelled by eye in training/damage_labels.py:
 scratched (QR code scratched or rubbed), torn (plate bent, torn or crumpled)
 and holes (too many nails or nail holes).
 
-    python training/train_damage_check.py [--threshold 0.5]
+    python training/train_damage_check.py [--threshold 0.5] [--ulb-weight 3] [--cached]
+
+The plates of one ULB (training/data/damage_eval/ulb, reviewed by eye) are
+undamaged examples too: its plates got high damage scores before (e.g. I872117).
+--cached reuses the features of the last run (no photos read, seconds instead of minutes).
 
 Run on the GPU with the API server stopped.
 """
@@ -29,6 +33,7 @@ import argparse
 import glob
 import json
 import os
+import pickle
 import random
 import re
 import sys
@@ -36,6 +41,7 @@ import zlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -45,7 +51,7 @@ sys.path.insert(0, str(ROOT / "training"))
 
 from damage_check import WORK_WIDTH, plate_features, qr_plate_box  # noqa: E402
 from matcher import HybridImageMatcher  # noqa: E402
-from damage_labels import HOLES, NOT_USED, SCRATCHED, TORN  # noqa: E402
+from damage_labels import HOLES, NOT_USED, SCRATCHED, TORN, ULB_NOT_USED  # noqa: E402
 from train_under_construction import fit, pairs_in, score  # noqa: E402
 
 DATA = Path.home() / "Downloads" / "Images for qr plate and qr plate house"
@@ -58,6 +64,8 @@ DAMAGED_DIRS = [
     str(Path.home() / "Downloads" / "house qr plate images" / "DAMAGE PLATES"),
 ]
 LIVE_DIR = ROOT / "training" / "data" / "spot_eval" / "live"
+ULB_DIR = ROOT / "training" / "data" / "damage_eval" / "ulb"
+CACHE = ROOT / "training" / "data" / "damage_eval" / "train_features.pkl"
 REASONS = ["scratched", "torn", "holes"]
 ACCEPT_DIRS = ["Accept", "Acc", "Accept-", "accept--"]
 # Every plate style (Solapur metal, Bhiwandi, Ahilyanagar, ...) needs undamaged examples,
@@ -93,18 +101,16 @@ def house_id(path):
     return m.group(1) if m else path
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--accepted-pairs", type=int, default=1500)
-    parser.add_argument("--threshold", type=float, default=0.5)
-    args = parser.parse_args()
+def build_features(accepted_pairs):
+    """(group, photo, QR box) of every training plate, and its features."""
     random.seed(5)
+    cv2.setNumThreads(1)  # one thread per worker process
 
     damaged = [p for d in DAMAGED_DIRS for p in pairs_in(glob.glob(str(DATA / d / "*")))]
     damaged = [p for p in damaged if house_id(p[0]) not in NOT_USED]
     damaged_ids = {house_id(p[0]) for p in damaged} | set(NOT_USED)
     accepted = pairs_in([f for d in ACCEPT_DIRS for f in glob.glob(str(DATA / d / "*"))])
-    accepted = random.sample([p for p in accepted if house_id(p[0]) not in damaged_ids], args.accepted_pairs)
+    accepted = random.sample([p for p in accepted if house_id(p[0]) not in damaged_ids], accepted_pairs)
     faults = []
     for root in OTHER_FAULT_ROOTS:
         for d in sorted((DATA / root).iterdir()):
@@ -112,12 +118,17 @@ def main():
                 faults += [p for p in pairs_in(glob.glob(str(d / "*"))) if house_id(p[0]) not in damaged_ids]
     live = [(str(f),) for f in sorted(LIVE_DIR.glob("*_QRCodeImage.jpg"))]
 
-    with ProcessPoolExecutor(min(10, os.cpu_count() or 1)) as ex:
+    ulb = [(str(f),) for f in sorted(ULB_DIR.glob("*.jpg")) if house_id(str(f)) not in ULB_NOT_USED]
+    damaged += [p for p in ulb if house_id(p[0]) in HOLES]
+    ulb = [p for p in ulb if house_id(p[0]) not in HOLES]
+
+    with ProcessPoolExecutor(max(1, min(16, (os.cpu_count() or 1) - 4))) as ex:
         refs = {
             "damaged": list(ex.map(reference_and_box, damaged, chunksize=4)),
             "accepted": list(ex.map(reference_and_box, accepted, chunksize=8)),
             "other fault": list(ex.map(reference_and_box, faults, chunksize=8)),
             "live": list(ex.map(reference_and_box, live, chunksize=8)),
+            "ulb": list(ex.map(reference_and_box, ulb, chunksize=8)),
         }
     rows, seen = [], set()
     for group, items in refs.items():
@@ -129,20 +140,37 @@ def main():
                 continue
             seen.add(key)
             rows.append((group, path, box))
-    print({g: sum(r[0] == g for r in rows) for g in refs}, flush=True)
-
     from house_checker import HouseDoorChecker
 
     checker = HouseDoorChecker()
     print("encoder device", checker.device, flush=True)
     X = np.stack([plate_features(checker, load(path), box) for _, path, box in rows]).astype(np.float32)
+    CACHE.write_bytes(pickle.dumps((rows, X)))
+    return rows, X
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--accepted-pairs", type=int, default=1500)
+    parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--ulb-weight", type=int, default=3, help="repeat the ULB's undamaged plates this many times")
+    parser.add_argument("--cached", action="store_true", help="reuse the features of the last run")
+    parser.add_argument("--dry-run", action="store_true", help="cross-validate only, save nothing")
+    args = parser.parse_args()
+    rows, X = pickle.loads(CACHE.read_bytes()) if args.cached else build_features(args.accepted_pairs)
+    refs = ["damaged", "accepted", "other fault", "live", "ulb"]
+    print({g: sum(r[0] == g for r in rows) for g in refs}, flush=True)
     y = np.array([g == "damaged" for g, _, _ in rows], float)
     groups = np.array([g for g, _, _ in rows])
     fold = np.array([zlib.crc32(house_id(p).encode()) % 5 for _, p, _ in rows])
 
+    def fit_on(mask):
+        i = np.concatenate([np.flatnonzero(mask)] + [np.flatnonzero(mask & (groups == "ulb"))] * (args.ulb_weight - 1))
+        return fit(X[i], y[i])
+
     s = np.zeros(len(rows))
     for k in range(5):
-        wb = fit(X[fold != k], y[fold != k])
+        wb = fit_on(fold != k)
         s[fold == k] = score(X[fold == k], wb)
     report = {}
     for t in (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9):
@@ -151,13 +179,16 @@ def main():
         print(f"5-fold CV, threshold {t}: damaged caught {r['damaged'][0]}/{r['damaged'][1]}, "
               f"accepted flagged {r['accepted'][0]}/{r['accepted'][1]}, "
               f"other faults flagged {r['other fault'][0]}/{r['other fault'][1]}, "
-              f"live flagged {r['live'][0]}/{r['live'][1]}")
+              f"live flagged {r['live'][0]}/{r['live'][1]}, "
+              f"ULB flagged {r['ulb'][0]}/{r['ulb'][1]}")
     for (g, p, _), v in zip(rows, s):
-        if any(k in p for k in ("I780928", "K86415", "F393192", "K183094", "K183047", "K233879")):
+        if any(k in p for k in ("I780928", "K86415", "F393192", "K183094", "K183047", "K233879", "I872117", "I872325")):
             print("CV score", os.path.basename(p), round(float(v), 3))
+    if args.dry_run:
+        return
     np.save(ROOT / "training" / "reports" / "damage_check_cv_scores.npy", s)
 
-    w, b = fit(X, y)
+    w, b = fit_on(np.ones(len(rows), bool))
     out = ROOT / "models" / "damage_check" / "probe.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"weights": w.tolist(), "bias": b, "threshold": args.threshold,

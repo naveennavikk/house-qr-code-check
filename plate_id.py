@@ -171,6 +171,15 @@ def read_number(engine, crop: np.ndarray, number: str) -> float:
     return best
 
 
+def prefix_is_read(engine, crop: np.ndarray) -> bool:
+    """OCR reads the letters "HPSBA" before the house number without a mistake: the print is clear."""
+    for scale in (1.0, 1.8):
+        lines, _ = engine(cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)[:, :, ::-1])
+        if any("HPSBA" in re.sub(r"[^A-Z0-9]", "", text.upper()) for _box, text, _conf in lines or []):
+            return True
+    return False
+
+
 class ScratchedIdChecker:
     def __init__(self, model_path=MODEL_PATH, device="cpu"):
         from ultralytics import YOLO

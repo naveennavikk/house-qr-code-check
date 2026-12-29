@@ -701,9 +701,9 @@ class HybridImageMatcher:
     # (detector-unsure cases): smallest QR box < 0.4% of the photo kept 53/75
     # genuine plates and only 6/44 plate-missing photos.
     QR_SMALL_AREA = 0.004
-    REMARK_RESCAN = "Please rescan the Scanify image clearly."
-    REMARK_PROPERTY = "The property image is not proper. Please retake a clear photo of the property."
-    REMARK_NOT_VISIBLE = "The plate is not visible in the property image. Please retake the photo with the plate clearly visible."
+    REMARK_RESCAN = "Please rescan the Scanify image properly."
+    REMARK_PROPERTY = "The property image is blurry. Please retake a clear photo of the property."
+    REMARK_NOT_VISIBLE = "The plate is not visible in the property image. Please scan again with the plate clearly visible."
 
     @staticmethod
     def _reject(remark, method):

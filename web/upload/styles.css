@@ -2,3 +2,6 @@
 
 .inline-link { color: #4aa8ff; text-decoration: underline; text-underline-offset: 2px; }
 .inline-link:hover { color: #7cc0ff; }
+
+.remark-list{margin:.4rem 0 0;padding-left:1.4rem}
+.remark-list li{margin:.15rem 0}

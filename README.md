@@ -54,7 +54,7 @@ For multiple pairs in one request, send `POST http://localhost:8000/api/inspect/
 `QRStatus` follows the existing application's convention:
 
 - `1`: approve; `Remark` is empty.
-- `0`: reject; `Remark` explains the rejection.
+- `0`: reject; `Remark` gives up to 3 major reasons joined with ` | `, and `Remarks` lists them one per item. All checks run for every pair, so one rejection can report several faults.
 - `null`: manual review; `Remark` (also returned as `manual_review_reason`) explains why the pair needs a person (for example, a blurry reference image, a partial background match, or low inspector confidence).
 
 Example manual review:

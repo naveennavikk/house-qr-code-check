@@ -47,8 +47,13 @@ function showResults(items){
     else if(item.houseId!==undefined&&item.houseId!==null){title=`PAIR ${Number(item.index)+1} — REQUIRED MANUAL REVIEW (House ${item.houseId})`;}
     card.className=`result-card ${kind}`;
     const heading=document.createElement("strong");heading.textContent=title;
-    const text=document.createElement("span");text.textContent=detail;
-    card.append(heading,text);results.append(card);
+    card.append(heading);
+    if(item.QRStatus===0&&Array.isArray(item.Remarks)&&item.Remarks.length>1){
+      const list=document.createElement("ol");list.className="remark-list";
+      for(const remark of item.Remarks){const li=document.createElement("li");li.textContent=remark;list.append(li);}
+      card.append(list);
+    }else{const text=document.createElement("span");text.textContent=detail;card.append(text);}
+    results.append(card);
   }
 }
 
