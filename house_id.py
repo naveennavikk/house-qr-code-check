@@ -26,11 +26,19 @@ import numpy as np
 from PIL import Image, ImageOps
 from rapidocr_onnxruntime import RapidOCR
 
+from once import OncePerImage
 from plate_id import prefix_is_read, read_number
 
 # CPU threads per OCR engine. The OCR runs alongside the matcher, so a small
 # number avoids the two fighting over cores (QR_OCR_THREADS overrides; 0 = all).
-OCR_THREADS = int(os.getenv("QR_OCR_THREADS", "2"))
+# With several houses at once, 2 threads took twice the CPU time of 1 and were no faster.
+OCR_THREADS = int(os.getenv("QR_OCR_THREADS", "1"))
+
+# The stamp is first read at this smaller size, more than twice as fast. That reading counts
+# only if it is exactly the expected house number; otherwise the stamp is read at full size.
+FAST_STAMP_SIDE = 320
+
+_QR_PAYLOADS = OncePerImage()  # QR codes read, shared by the checks of a photo
 
 # Series = two letters + "SBA" (same pattern as the street and dump yard apps).
 # Exactly two letters, so the "ID" label that runs into the series once
@@ -112,12 +120,15 @@ class HouseIdReader:
         # One OCR engine per thread, so both photos can be read in parallel.
         self._local = threading.local()
 
-    def _engine(self) -> RapidOCR:
-        engine = getattr(self._local, "engine", None)
-        if engine is None:
+    def _engine(self, side: int | None = None) -> RapidOCR:
+        """This thread's OCR engine; side = the shortest side of the photo when looking for text (default 736)."""
+        engines = self._local.__dict__.setdefault("engines", {})
+        if side not in engines:
             kwargs = {"intra_op_num_threads": OCR_THREADS} if OCR_THREADS > 0 else {}
-            engine = self._local.engine = RapidOCR(**kwargs)
-        return engine
+            if side:
+                kwargs["det_limit_side_len"] = side
+            engines[side] = RapidOCR(**kwargs)
+        return engines[side]
 
     def read_again(self, image: Image.Image) -> str | None:
         """A second, slower reading of the stamp, enlarged 1.5 and 2 times; None unless both agree.
@@ -127,15 +138,26 @@ class HouseIdReader:
         first, second = self.read(image, 1.5), self.read(image, 2.0)
         return first if first and first == second else None
 
-    def read(self, image: Image.Image, scale: float = 1.0) -> str | None:
-        """Return the normalized house ID printed at the bottom-left, or None if unreadable."""
+    def read(self, image: Image.Image, scale: float = 1.0, expected: str | None = None) -> str | None:
+        """Return the normalized house ID printed at the bottom-left, or None if unreadable.
+
+        expected: the house number the stamp should show, if known; it only makes the reading faster.
+        """
         image = ImageOps.exif_transpose(image).convert("RGB")
         w, h = image.size
         crop = np.asarray(image.crop((0, int(h * 0.76), int(w * 0.7), int(h * 0.96))))[:, :, ::-1]
         if scale != 1.0:
             crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        if expected:
+            house_id = self._stamp(self._engine(FAST_STAMP_SIDE), crop)
+            if house_id and comparison_key(house_id) == comparison_key(expected):
+                return house_id
+        return self._stamp(self._engine(), crop)
+
+    @staticmethod
+    def _stamp(engine: RapidOCR, crop: np.ndarray) -> str | None:
         # The stamped text is always upright, so the text-angle classifier is skipped.
-        lines, _ = self._engine()(crop, use_cls=False)
+        lines, _ = engine(crop, use_cls=False)
         stamped = [
             (min(point[0] for point in box), house_id)
             for box, text, _conf in lines or []
@@ -147,6 +169,10 @@ class HouseIdReader:
     @staticmethod
     def _decode_qrs(gray) -> list[str]:
         """Payloads of every QR code in the photo (several plates can be in view)."""
+        return list(_QR_PAYLOADS.get(gray, HouseIdReader._decode_qrs_uncached))
+
+    @staticmethod
+    def _decode_qrs_uncached(gray) -> list[str]:
         payloads = set()
         for scale in (1.0, 0.5, 1.5):
             scaled = gray if scale == 1.0 else cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)

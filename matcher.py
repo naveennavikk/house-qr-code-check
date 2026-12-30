@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import os
 import threading
@@ -11,12 +10,11 @@ from PIL import Image
 from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
 
 import bgcontext
+from once import OncePerImage
 
 logger = logging.getLogger(__name__)
 
-# _find_qr_boxes results keyed by image content (insertion-ordered, small).
-_QR_CACHE = {}
-_QR_CACHE_LOCK = threading.Lock()
+_QR_BOXES = OncePerImage()  # _find_qr_boxes results
 
 PLATE_FINDER_MODEL = Path(__file__).resolve().parent / "models" / "plate_finder.pt"
 _PLATE_FINDER_LOCK = threading.Lock()
@@ -99,21 +97,10 @@ class HybridImageMatcher:
     def _find_qr_boxes(self, rgb_image):
         """Locate QR symbols without reading or comparing their payloads.
 
-        verify_presence searches the same reference image twice; the result is
-        cached by image content so the slow multi-scale search runs once.
+        Many checks search the same photo; the slow multi-scale search runs
+        once per photo and its result is shared (once.py).
         """
-        rgb_image = np.ascontiguousarray(rgb_image)
-        key = (rgb_image.shape, hashlib.blake2b(rgb_image.data, digest_size=16).digest())
-        with _QR_CACHE_LOCK:
-            cached = _QR_CACHE.get(key)
-        if cached is not None:
-            return [list(b) for b in cached]
-        boxes = self._find_qr_boxes_uncached(rgb_image)
-        with _QR_CACHE_LOCK:
-            _QR_CACHE[key] = [list(b) for b in boxes]
-            while len(_QR_CACHE) > 32:
-                _QR_CACHE.pop(next(iter(_QR_CACHE)))
-        return boxes
+        return [list(b) for b in _QR_BOXES.get(rgb_image, self._find_qr_boxes_uncached)]
 
     def _find_qr_boxes_uncached(self, rgb_image):
         gray = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2GRAY)
@@ -131,19 +118,20 @@ class HybridImageMatcher:
                     points = multi_points
             except cv2.error:
                 pass
-            try:
-                ok, single_points = detector.detect(scaled)
-                if points is None and ok and single_points is not None:
-                    points = single_points
-            except cv2.error:
-                pass
-            try:
-                # Use returned corner coordinates only; decoded text is discarded.
-                _, decoded_points, _ = detector.detectAndDecode(scaled)
-                if points is None and decoded_points is not None:
-                    points = decoded_points
-            except cv2.error:
-                pass
+            # The slower searches run only when the one before found nothing.
+            if points is None:
+                try:
+                    ok, single_points = detector.detect(scaled)
+                    if ok and single_points is not None:
+                        points = single_points
+                except cv2.error:
+                    pass
+            if points is None:
+                try:
+                    # Use returned corner coordinates only; decoded text is discarded.
+                    _, points, _ = detector.detectAndDecode(scaled)
+                except cv2.error:
+                    pass
             if points is not None:
                 point_array = np.asarray(points, dtype=np.float32)
                 if point_array.ndim == 2:
@@ -553,6 +541,51 @@ class HybridImageMatcher:
                     if bx1 >= 0 and by1 >= 0 and bx2 <= width and by2 <= height and by2 > by1 \
                             and 0.75 <= (bx2 - bx1) / (by2 - by1) <= 1.33:
                         return [bx1, by1, bx2, by2]
+            located = self._locate_unbordered_qr(gray, (x1, y1, x2, y2))
+            if located:
+                return located
+        return None
+
+    @staticmethod
+    def _locate_unbordered_qr(gray, plate_box):
+        """QR box of a code printed right up to the plate's edge (H541947), or None.
+
+        A QR code needs a light border. Without one it runs into a dark wall and is not
+        found, so everything outside the white plate is painted white first. Only a code
+        that can then be read counts.
+        """
+        height, width = gray.shape
+        x1, y1, x2, y2 = plate_box
+        pad_x, pad_y = (x2 - x1) * 0.1, (y2 - y1) * 0.1
+        left, top = int(max(0, x1 - pad_x)), int(max(0, y1 - pad_y))
+        crop = gray[top:int(min(height, y2 + pad_y)), left:int(min(width, x2 + pad_x))]
+        light = cv2.threshold(cv2.GaussianBlur(crop, (5, 5), 0), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+        light = cv2.morphologyEx(light, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        contours, _ = cv2.findContours(light, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return None
+        plate = np.zeros_like(crop)
+        cv2.fillConvexPoly(plate, cv2.convexHull(max(contours, key=cv2.contourArea)), 255)
+        white = int(np.percentile(crop[plate > 0], 90))
+        border = int(0.15 * (y2 - y1))
+        alone = cv2.copyMakeBorder(np.where(plate > 0, crop, white).astype(np.uint8), border, border, border, border,
+                                   cv2.BORDER_CONSTANT, value=white)
+        for scale in (1.0, 1.5, 2.0, 0.75):
+            scaled = cv2.resize(alone, None, fx=scale, fy=scale,
+                                interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
+            for detector in (cv2.QRCodeDetector(), cv2.QRCodeDetectorAruco()):
+                try:
+                    text, points, _ = detector.detectAndDecode(scaled)
+                except cv2.error:
+                    continue
+                if not text or points is None:
+                    continue
+                corners = points.reshape(-1, 2) / scale + (left - border, top - border)
+                bx1, by1 = np.floor(corners.min(axis=0)).astype(int).tolist()
+                bx2, by2 = np.ceil(corners.max(axis=0)).astype(int).tolist()
+                if bx1 >= 0 and by1 >= 0 and bx2 <= width and by2 <= height and by2 > by1 \
+                        and 0.75 <= (bx2 - bx1) / (by2 - by1) <= 1.33:
+                    return [bx1, by1, bx2, by2]
         return None
 
     def verify_presence(

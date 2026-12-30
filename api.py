@@ -36,9 +36,10 @@ from house_id import HouseIdReader, id_number, ids_match, normalize_id, plate_id
 from house_source import SourceError, fetch_houses, fetch_ulbs, parse_house_ids, search_houses
 from image_checks import OrientationChecker, banded_plate, image_difference, plate_closeup_fraction, plate_region_stats
 from matcher import HybridImageMatcher
-from nail_check import NailChecker, plate_crop, side_coverage, surface_features, surface_image
+from nail_check import (NailChecker, cover_beside_plate, hole_beside_left_nail, nail_beside_plate, nail_outside_share, plate_crop,
+                        second_left_nail, side_coverage, surface_features, surface_image)
 from plate_detector import PlateDetector
-from plate_id import ScratchedIdChecker, id_strip, qr_box, wide_crop
+from plate_id import ScratchedIdChecker, id_strip, qr_box, qr_corners, wide_crop
 from shutter_check import ShutterChecker
 from under_construction import UnderConstructionChecker
 
@@ -150,6 +151,9 @@ BANNER_REMARK_THRESHOLD = float(os.getenv("QR_BANNER_REMARK_THRESHOLD", "0.5"))
 # Its "remove plates" counts only if this check gives at least SPOT_THRESHOLD or the
 # inspector itself is very sure. 0 trusts the inspector alone, as before.
 SPOT_THRESHOLD = float(os.getenv("QR_SPOT_THRESHOLD", "0.2"))
+# A plate surely nailed flat on both sides is rarely on a banner, tree or counter (5 of 47 known bad spots), so it needs
+# this score instead (H542234: 0.29 on a green painted house wall). None of the 47 is lost by it.
+SPOT_NAILED_THRESHOLD = float(os.getenv("QR_SPOT_NAILED_THRESHOLD", "0.5"))
 SPOT_INSPECTOR_SURE = float(os.getenv("QR_SPOT_INSPECTOR_SURE", "0.75"))
 # The same check on the QR photo alone (models/spot_check/closeup.json) must agree at this
 # score or more: a shop's signboard in the property photo looked like a bad spot even with
@@ -269,6 +273,12 @@ SHUTTER_REMARK = ("Please remove the plate from the shutter and stick it on the 
 # PLATE_CUT_MAX QR widths outside the photo (about 11% of the plate) counts as cut off.
 # Whole plates on the 270 accepted live houses reach at most 0.22 past an edge.
 PLATE_CUT_MAX = float(os.getenv("QR_PLATE_CUT_MAX", "0.25"))
+# The QR box sometimes reaches off the code, up to the photo's edge (I872826, F542340). A plate that looks cut
+# off is measured again from the code's exact corners and passes if it is this much below the limit.
+PLATE_CUT_CLEAR_MARGIN = 0.05
+# The left nail is just beside the code: a photo that ends less than PLATE_NAIL_LEFT QR widths left of the code
+# leaves it out (H541625: 0.04). Whole plates in the Accept folders keep at least 0.16.
+PLATE_NAIL_LEFT = float(os.getenv("QR_PLATE_NAIL_LEFT", "0.14"))
 # Shop check on the property photo (models/shop_check/probe.json): the old inspector's
 # "Shops" verdict (plate close-up only) counts only when the property looks like a shop or
 # stall at this score or more. CV: 88/101 shop/stall photos, 6/507 live houses.
@@ -344,6 +354,11 @@ FAINT_PLATE_MAX_WIDTH_FRACTION = float(os.getenv("QR_FAINT_PLATE_MAX_WIDTH_FRACT
 # on all 40 live houses of 20-21 Nov 2026 (the detector: 31), nothing on 12 flats
 # photographed without a plate, and only real plates in the "no plate" folders.
 PLATE_FINDER_THRESHOLD = float(os.getenv("QR_PLATE_FINDER_THRESHOLD", "0.5"))  # above 1 turns it off
+# A tiny plate the finder is less sure of (I872832: 19 px wide, 0.36; I872825: 22 px, 0.18) counts when the small-plate counter
+# (models/plate_counter.pt) sees it at the same place and the faint-plate checker (FAINT_PLATE_THRESHOLD)
+# recognises it too. Finds nothing more on 77 property photos without a visible plate.
+TINY_PLATE_COUNTER_MIN = float(os.getenv("QR_TINY_PLATE_COUNTER_MIN", "0.7"))  # above 1 turns the rule off
+TINY_PLATE_FINDER_MIN = float(os.getenv("QR_TINY_PLATE_FINDER_MIN", "0.1"))
 # Printed house ID on the QR plate (plate_id.py), on the QR plate photo:
 # digits scratched, rubbed, painted over or covered -> write the ID with a marker;
 # otherwise, a number that is not readable -> rescan: OCR misses a digit on the straightened line and
@@ -353,7 +368,8 @@ PLATE_FINDER_THRESHOLD = float(os.getenv("QR_PLATE_FINDER_THRESHOLD", "0.5"))  #
 # On photos not used to choose 0.8: 33 of 41 Rescan-folder plates caught (before: 26), 1 of 142
 # Accept-folder plates newly flagged (I296856).
 # A number counts as scratched when the checker is very sure, or fairly sure and
-# OCR cannot read the whole number either. Held-out check on 45 scratched plates:
+# OCR cannot read the whole number either. Even then it passes when OCR reads the whole number both on
+# the line and on the printed half: scratched digits written again with a marker (I872832). Held-out check on 45 scratched plates:
 # 39 found; about 5 of 1,500 accepted plates flagged.
 SCRATCHED_ID_SURE = float(os.getenv("QR_SCRATCHED_ID_SURE", "0.95"))
 SCRATCHED_ID_THRESHOLD = float(os.getenv("QR_SCRATCHED_ID_THRESHOLD", "0.3"))  # both above 1 turn the rule off
@@ -385,6 +401,15 @@ NAIL_SIDE_LOOSE_MIN = float(os.getenv("QR_NAIL_SIDE_LOOSE_MIN", "0.5"))
 NAIL_SIDE_OUT_THRESHOLD = float(os.getenv("QR_NAIL_SIDE_OUT_THRESHOLD", "0.5"))
 # A "loose" verdict needs at least this share of each nail strip inside the QR photo;
 # otherwise the strip is mostly smeared border pixels and the nails are left to the inspector.
+# The left nail has surely come out (both one-side checks at these scores) and no second nail holds that side
+# (second_left_nail below LEFT_NAIL_SECOND_MAX): rejected even if the inspector accepts the plate (H542117: 0.98,
+# 0.88 and 0.35). Second nails score 0.56 or more, blank strips 0.50 or less.
+LEFT_NAIL_OUT_SURE = float(os.getenv("QR_LEFT_NAIL_OUT_SURE", "0.97"))
+LEFT_NAIL_LOOSE_SURE = float(os.getenv("QR_LEFT_NAIL_LOOSE_SURE", "0.85"))
+LEFT_NAIL_SECOND_MAX = 0.53
+# A nail right beside an open hole does not hold the plate properly, however flat it is (H546010). A shadow can
+# look like a hole, so the inspector's "nails not proper" score must also be this high (H546010: 0.77).
+NAIL_HOLE_INSPECTOR_MIN = float(os.getenv("QR_NAIL_HOLE_INSPECTOR_MIN", "0.6"))
 NAIL_STRIP_INSIDE_MIN = float(os.getenv("QR_NAIL_STRIP_INSIDE_MIN", "0.6"))
 NAILS_NONE_THRESHOLD = float(os.getenv("QR_NAILS_NONE_THRESHOLD", "0.5"))
 NAIL_MISSING_THRESHOLD = float(os.getenv("QR_NAIL_MISSING_THRESHOLD", "0.9"))
@@ -395,6 +420,10 @@ NAILED_THRESHOLD = float(os.getenv("QR_NAILED_THRESHOLD", "0.9"))
 NAIL_WALL_THRESHOLD = float(os.getenv("QR_NAIL_WALL_THRESHOLD", "0.7"))
 # Nails cleared: accept unless the inspector gives another fault at least this probability.
 NAILS_OK_OTHER_FAULT = float(os.getenv("QR_NAILS_OK_OTHER_FAULT", "0.25"))
+# An extra nail in the wall beside the plate is not one of the plate's nails (I872825). When a round nail head
+# is there on every side that looks bad (nail_beside_plate at least this), the nails are judged again with that
+# wall covered. Broken plaster beside the plate reaches 0.70 (C3355), a real extra nail 0.74 or more.
+NAIL_BESIDE_PLATE_MIN = float(os.getenv("QR_NAIL_BESIDE_PLATE_MIN", "0.72"))  # above 1 turns the rule off
 NAIL_ON_BARCODE_REMARK = "The nails are not proper because a nail is on the barcode."
 NO_NAILS_REMARK = "The nails are not proper. Please apply nails."
 # Extra nails: a nail on or near the barcode (on-barcode score in [EXTRA_NAILS_BARCODE_MIN,
@@ -732,6 +761,26 @@ def plate_is_bent(reference: Image.Image) -> bool:
     return upper * lower > 0 and high >= BEND_MAX_MIN and low >= BEND_MIN_MIN and found >= BEND_EDGE_FOUND
 
 
+def only_extra_nail_is_bad(plate: np.ndarray) -> bool:
+    """The nails on the plate are fixed properly; what looks bad is an extra nail in the wall beside it
+    (see NAIL_BESIDE_PLATE_MIN)."""
+    if NAIL_BESIDE_PLATE_MIN > 1:
+        return False
+    checker = get_nail_checker()
+
+    def bad_sides(picture):
+        loose = checker.side_loose(picture)
+        return [side for side in (0, 1) if loose[side] >= NAIL_SIDE_LOOSE_MIN
+                or checker.side_out(picture, side) >= NAIL_SIDE_OUT_THRESHOLD]
+
+    sides = bad_sides(plate)
+    if not sides or any(nail_beside_plate(plate, side) < NAIL_BESIDE_PLATE_MIN for side in sides):
+        return False
+    for side in sides:
+        plate = cover_beside_plate(plate, side)
+    return checker.check(plate)[0]["flat"] >= NAILED_THRESHOLD and not bad_sides(plate)
+
+
 def nail_verdict(reference: Image.Image, property_image: Image.Image | None = None) -> tuple[str, str | None]:
     """("barcode" | "bad" | "loose" | "nailed" | "door" | "ok" | "unknown", remark) for the nails on the QR plate photo.
 
@@ -753,6 +802,13 @@ def nail_verdict(reference: Image.Image, property_image: Image.Image | None = No
     checker = get_nail_checker()
     plate = plate_crop(reference, box)
     sides, on_barcode = checker.check(plate)
+    if on_barcode >= EXTRA_NAILS_BARCODE_MIN:
+        # A plate photographed at an angle may not have been straightened, and then looks as if a nail is on
+        # the barcode (I872316: 0.79, straightened 0.02): judge the straightened plate instead.
+        corners = qr_corners(cv2.cvtColor(np.asarray(reference), cv2.COLOR_RGB2GRAY), box, slanted=True)
+        if corners is not None:
+            plate = plate_crop(reference, box, corners)
+            sides, on_barcode = checker.check(plate)
     no_nails = sides["none"] >= NAILS_NONE_THRESHOLD
     if on_barcode >= (max(NAIL_ON_BARCODE_THRESHOLD, NAIL_ON_BARCODE_NO_SIDE_NAILS) if no_nails else NAIL_ON_BARCODE_THRESHOLD):
         return "barcode", NAIL_ON_BARCODE_REMARK
@@ -761,6 +817,8 @@ def nail_verdict(reference: Image.Image, property_image: Image.Image | None = No
     if sides["loose"] >= NAILS_LOOSE_THRESHOLD:
         if side_coverage(reference, box) < NAIL_STRIP_INSIDE_MIN:
             return "unknown", None
+        if only_extra_nail_is_bad(plate):
+            return "nailed", None
         sure = sides["loose"] >= NAILS_LOOSE_SURE or max(checker.side_loose(plate)) >= NAIL_SIDE_LOOSE_SURE
         return ("bad" if sure else "loose"), CLASS_TO_REMARK["nails not proper"]
     one_missing = sides["missing"] >= NAIL_MISSING_THRESHOLD
@@ -783,12 +841,28 @@ def nail_verdict(reference: Image.Image, property_image: Image.Image | None = No
             and max(checker.side_loose(plate)) >= NAIL_SIDE_LOOSE_MIN
             # The two signs may come from different nails (C257124: right loose 0.69, left out 0.62).
             and any(checker.side_out(plate, side) >= NAIL_SIDE_OUT_THRESHOLD for side in (0, 1))):
-        return "loose", CLASS_TO_REMARK["nails not proper"]
+        if only_extra_nail_is_bad(plate):
+            return "nailed", None
+        left_out = (checker.side_out(plate, 0) >= LEFT_NAIL_OUT_SURE and checker.side_loose(plate)[0] >= LEFT_NAIL_LOOSE_SURE
+                    and second_left_nail(plate) < LEFT_NAIL_SECOND_MAX)
+        return ("bad" if left_out else "loose"), CLASS_TO_REMARK["nails not proper"]
+    if (sides["flat"] >= 0.5 and max(nail_outside_share(plate, side) for side in (0, 1)) > 0
+            and side_coverage(reference, box) >= NAIL_STRIP_INSIDE_MIN):
+        # Flat, but partly beside the plate, so it does not hold it properly (H541827).
+        return "bad", CLASS_TO_REMARK["nails not proper"]
     if sides["flat"] >= NAILED_THRESHOLD:
         return "nailed", None
     if sides["flat"] >= 0.5:
         return "fixed", None
     return ("present", None) if sides["none"] + sides["missing"] < NAILS_PRESENT_MAX else ("unknown", None)
+
+
+def nail_beside_hole(reference: Image.Image) -> bool:
+    """An open hole or tear in the plate right beside its left nail (see NAIL_HOLE_INSPECTOR_MIN)."""
+    box = qr_box(get_matcher(), reference) if NAIL_HOLE_INSPECTOR_MIN <= 1 else None
+    if box is None or side_coverage(reference, box) < NAIL_STRIP_INSIDE_MIN:
+        return False
+    return hole_beside_left_nail(plate_crop(reference, box))
 
 
 def nails_stand_out(reference: Image.Image) -> bool:
@@ -806,12 +880,27 @@ def plate_cut_off(reference: Image.Image) -> bool:
     box = qr_box(get_matcher(), reference)
     if box is None:
         return False
-    x1, y1, x2, y2 = box
-    w, h = x2 - x1, y2 - y1
-    width, height = reference.size
-    outside = max(0.27 * w - x1, x1 + 1.95 * w - width) / w
-    outside_v = max(0.3 * h - y1, y2 + 0.3 * h - height) / h
-    return outside > PLATE_CUT_MAX or outside_v > PLATE_CUT_MAX
+
+    def outside(x1, y1, x2, y2):
+        w, h = x2 - x1, y2 - y1
+        width, height = reference.size
+        return max(max(0.27 * w - x1, x1 + 1.95 * w - width) / w, max(0.3 * h - y1, y2 + 0.3 * h - height) / h)
+
+    def nail_left_out(left, right):
+        return left < PLATE_NAIL_LEFT * (right - left)
+
+    cut, no_nail = outside(*box) > PLATE_CUT_MAX, nail_left_out(box[0], box[2])
+    if not cut and not no_nail:
+        return False
+    gray = cv2.cvtColor(np.asarray(reference), cv2.COLOR_RGB2GRAY)
+    corners = qr_corners(gray, box)
+    if cut and outside(*corners.min(axis=0), *corners.max(axis=0)) > PLATE_CUT_MAX - PLATE_CUT_CLEAR_MARGIN:
+        return True
+    if not no_nail:
+        return False
+    slanted = qr_corners(gray, box, slanted=True)
+    tl, tr, br, bl = corners if slanted is None else slanted
+    return nail_left_out((tl[0] + bl[0]) / 2, (tr[0] + br[0]) / 2)
 
 
 def qr_photo_is_clear(reference: Image.Image, known_id: str | None) -> bool:
@@ -855,16 +944,17 @@ def printed_id_remark(reference: Image.Image, known_id: str | None, check_readab
     scratched, scratched_remark = scores["scratched"], CLASS_TO_REMARK["write house id no. on plate with marker"]
     number, reader = id_number(known_id) if known_id else None, get_house_id_reader()
     small = box[2] - box[0] < SCRATCHED_ID_MIN_PX
-    if scratched >= SCRATCHED_ID_SURE and not (small and number):
-        return scratched_remark
     if not number:
-        return None
+        return scratched_remark if scratched >= SCRATCHED_ID_SURE else None
     readable = reader.read_printed_number(strip, number)
     if scratched >= SCRATCHED_ID_THRESHOLD and readable < 1 and small and not reader.reads_prefix(strip):
         # The whole line is blurred, also the letters "HPSBA": the photo is unclear, the plate is not scratched.
         exempt = not check_readable and reader.read_qr_ids(reference)
         return None if exempt else CLASS_TO_REMARK["rescan scanify image"]
-    if scratched >= SCRATCHED_ID_SURE or (scratched >= SCRATCHED_ID_THRESHOLD and readable < 1):
+    if scratched >= SCRATCHED_ID_THRESHOLD and readable < 1:
+        return scratched_remark
+    if scratched >= SCRATCHED_ID_SURE and reader.read_printed_number(wide_crop(reference, box), number) < 1:
+        # Every digit read twice means the scratched ones were written again with a marker (I872832).
         return scratched_remark
     if check_readable and readable < 1:
         # The crop may be slightly off, or a digit misread: read the whole printed half before deciding.
@@ -974,7 +1064,7 @@ def legacy_top_class(reference: Image.Image) -> tuple[str, float] | None:
 def inspect_reference(reference: Image.Image, images: ImagePair, nails_ok: bool = False, spot_ok: bool = False, nailed: bool = False,
                       nails_present: bool = False, property_image: Image.Image | None = None,
                       on_door: bool = False, qr_clear: bool = False, damage: tuple[float, dict] | None = None,
-                      gap: float | None = None, bent: bool = False):
+                      gap: float | None = None, bent: bool = False, nail_hole: bool = False):
     legacy = legacy_top_class(reference)
     if legacy is not None:
         legacy_class, legacy_confidence = legacy
@@ -1016,6 +1106,9 @@ def inspect_reference(reference: Image.Image, images: ImagePair, nails_ok: bool 
     }
     if bent and max(averages, key=averages.get).strip().casefold().startswith(NOT_FIXED_CLASSES):
         return result(images, qr_status=0, remark=BENT_PLATE_REMARK)
+    if nail_hole and max((v for k, v in averages.items() if k.strip().casefold() == "nails not proper"),
+                         default=0.0) >= NAIL_HOLE_INSPECTOR_MIN:
+        return result(images, qr_status=0, remark=CLASS_TO_REMARK["nails not proper"])
     # Complaints cleared by the nail check and the location check do not count;
     # the inspector judges everything else.
     cleared = set(IGNORED_CLASSES)
@@ -1230,6 +1323,27 @@ def find_missed_plate(
                 continue
             if not allow_clear and plate_is_clear(stats, box[2] - box[0], property_image.width):
                 continue
+            return {"plate_confidence": confidence, "plate_box": [round(v) for v in box]}
+    return find_tiny_plate(property_image)
+
+
+def find_tiny_plate(property_image: Image.Image) -> dict | None:
+    """A tiny plate that three detectors agree on (see TINY_PLATE_COUNTER_MIN), or None."""
+    if TINY_PLATE_COUNTER_MIN > 1:
+        return None
+    counted = [
+        (confidence, box) for confidence, box in
+        get_plate_counter().detect(property_image, min_conf=TINY_PLATE_COUNTER_MIN, imgsz=PLATE_COUNTER_SIZE)
+        if box[2] - box[0] <= FAINT_PLATE_MAX_WIDTH_FRACTION * property_image.width
+        and not plate_region_stats(property_image, box)["at_edge"]
+    ]
+    if not counted:
+        return None
+    found = [box for _, box in get_plate_finder().detect(property_image, min_conf=TINY_PLATE_FINDER_MIN)]
+    probabilities = get_faint_plate_finder().plate_probabilities(property_image, [box for _, box in counted])
+    for (confidence, box), probability in zip(counted, probabilities):
+        center_x, center_y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        if probability >= FAINT_PLATE_THRESHOLD and any(b[0] <= center_x <= b[2] and b[1] <= center_y <= b[3] for b in found):
             return {"plate_confidence": confidence, "plate_box": [round(v) for v in box]}
     return None
 
@@ -1466,8 +1580,9 @@ def process_pair(images: ImagePair):
     reader, orientation, matcher = get_house_id_reader(), get_orientation_checker(), get_matcher()
     run = STAGE_POOL.submit
     # Start every independent check together.
-    reference_id = run(reader.read, reference)
-    property_id = run(reader.read, property_image)
+    expected_id = normalize_id(images.houseNo)
+    reference_id = run(reader.read, reference, expected=expected_id)
+    property_id = run(reader.read, property_image, expected=expected_id)
     # Waits for the reference stamp (submitted first) to skip the OCR when a QR payload matches it.
     plate_ids = run(lambda: reader.read_plate(reference, reference_id.result()))
     closeup = run(plate_closeup_fraction, property_image)
@@ -1490,6 +1605,7 @@ def process_pair(images: ImagePair):
     damage_f = run(lambda: get_damage_checker().check(reference))
     gap_f = run(gap_probability, reference)
     bent_f = run(plate_is_bent, reference)
+    hole_f = run(nail_beside_hole, reference)
     groove_f = run(plate_over_groove, reference)
     house_f = run(lambda: get_house_checker().check(property_image))
 
@@ -1600,7 +1716,8 @@ def process_pair(images: ImagePair):
     nails, nail_remark = get(nail, "Nail check")
     # The close-up alone also clears a signboard in the property photo.
     spot_ok = get(spot_closeup, "Plate location check") < SPOT_CLOSEUP_THRESHOLD or (
-        banner < BANNER_REMARK_THRESHOLD and get(spot, "Plate location check") < SPOT_THRESHOLD)
+        banner < BANNER_REMARK_THRESHOLD
+        and get(spot, "Plate location check") < (SPOT_NAILED_THRESHOLD if nails == "nailed" else SPOT_THRESHOLD))
     try:
         qr_clear = qr_photo_is_clear(reference, ids[0] or normalize_id(images.houseNo) or ids[1])
     except Exception as exc:
@@ -1612,7 +1729,7 @@ def process_pair(images: ImagePair):
         inspect = partial(inspect_reference, reference, images, nails_ok=nails in ("ok", "fixed"), spot_ok=spot_ok, nailed=nails == "nailed",
                                        nails_present=nails in ("fixed", "present"), property_image=property_image,
                                        on_door=nails in ("door", "door_stick") or nail_remark == WALL_FIRST_REMARK,
-                                       damage=damage, gap=gap, bent=get(bent_f, "Bent plate check"))
+                                       damage=damage, gap=gap, bent=get(bent_f, "Bent plate check"), nail_hole=get(hole_f, "Nail check"))
         inspection = inspect(qr_clear=qr_clear)
         if (not qr_clear and inspection.get("Remark") == CLASS_TO_REMARK["rescan scanify image"]
                 and plate_is_readable(reference, ids[0] or normalize_id(images.houseNo) or ids[1])):

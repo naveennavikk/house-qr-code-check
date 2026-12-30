@@ -1,6 +1,6 @@
 """Nail sides labelled by eye for train_nail_side.py, as house:side (L/R of the QR code)."""
 # Live photos the pair model was unsure of. Out: the nail leans out of its hole, sticks out or has torn it.
-LIVE_OUT = """C257226:L C257226:R C164159:L C139437:R C176904:L C257210:L C2932:L C2948:R C3245:L C489519:L""".split()
+LIVE_OUT = """C257226:L C257226:R C164159:L C139437:R C176904:L C257210:L C2932:L C2948:R C3245:L C489519:L H542117:L H541947:R C3414:L""".split()
 # Flat nails beside the printed circle.
 LIVE_FLAT = """C115501:L C115757:L C139404:L C139404:R C139422:L C139432:R C139487:R C164122:L C164122:R
 C164133:L C164133:R C176904:R C176930:R C207428:R C207450:R C267071:R C267082:R C267105:R

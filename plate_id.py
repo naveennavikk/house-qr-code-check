@@ -38,6 +38,28 @@ def _quad_error(quad, side) -> float:
     return max(np.linalg.norm(tl + br - tr - bl) / side, (max(lengths) - min(lengths)) / side)
 
 
+# A plate photographed at an angle has an irregular outline (I872316: 0.13). Up to SLANTED_MAX_ERROR it is
+# trusted (qr_corners with slanted=True) when at least SLANTED_MIN_AGREE searches, of both detectors, find the same four corners.
+SLANTED_MAX_ERROR = 0.2
+SLANTED_MIN_AGREE = 6
+SLANTED_TOLERANCE = 0.025  # largest distance between the same corner, per code side
+
+
+def _agreed_quad(classic: list, aruco: list, side: float):
+    """The outline that most searches agree on (their median), or None."""
+    quads = np.float32(classic + aruco).reshape(-1, 4, 2)
+    best = None
+    for quad in quads:
+        near = np.linalg.norm(quads - quad, axis=2).max(axis=1) <= SLANTED_TOLERANCE * side
+        if near[:len(classic)].any() and near[len(classic):].any() and near.sum() >= SLANTED_MIN_AGREE:
+            if best is None or near.sum() > best.sum():
+                best = near
+    if best is None:
+        return None
+    quad = np.median(quads[best], axis=0)
+    return quad if _quad_error(quad, side) <= SLANTED_MAX_ERROR else None
+
+
 def _aruco_quads(gray: np.ndarray, scales) -> list:
     """Outlines (TL, TR, BR, BL) found by OpenCV's ArUco-based QR detector, one per scale.
 
@@ -82,15 +104,19 @@ def qr_box(matcher, image: Image.Image):
     return None
 
 
-def qr_corners(gray: np.ndarray, box) -> np.ndarray:
+def qr_corners(gray: np.ndarray, box, slanted: bool = False) -> np.ndarray | None:
     """Corners TL, TR, BR, BL of the code in the box (the box itself if not located well).
 
     OpenCV often puts one corner inside the code, so several scales are tried and
     the most regular outline is kept.
+
+    slanted: return only the corners of a plate photographed at an angle, whose outline is
+    not regular (see SLANTED_MAX_ERROR), or None.
     """
     x1, y1, x2, y2 = box
     side = max(x2 - x1, y2 - y1)
     best, best_error = np.float32([[x1, y1], [x2, y1], [x2, y2], [x1, y2]]), 0.12
+    classic, aruco = [], []  # every outline that fits the box
     for pad_fraction in (0.15, 0.4):
         pad = int(pad_fraction * side) + 2
         left, top = max(0, x1 - pad), max(0, y1 - pad)
@@ -109,6 +135,7 @@ def qr_corners(gray: np.ndarray, box) -> np.ndarray:
             outline = np.concatenate([quad.min(axis=0), quad.max(axis=0)])
             if np.abs(outline - (x1, y1, x2, y2)).max() > 0.15 * side:
                 continue
+            classic.append(quad)
             error = _quad_error(quad, side)
             if error < best_error:
                 best, best_error = quad.astype(np.float32), error
@@ -127,9 +154,13 @@ def qr_corners(gray: np.ndarray, box) -> np.ndarray:
                 continue
             if (high - low).max() < 0.6 * side:
                 continue
+            aruco.append(quad)
             error = _quad_error(quad, side)
             if error < best_error:
                 best, best_error = quad.astype(np.float32), error
+    if slanted:
+        agreed = _agreed_quad(classic, aruco, side) if best_error >= 0.12 else None
+        return None if agreed is None else agreed.astype(np.float32)
     return best
 
 
