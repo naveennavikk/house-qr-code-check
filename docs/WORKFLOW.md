@@ -213,7 +213,7 @@ If any of these fail, the pair is rejected immediately and the matcher result is
 ### Step 3: Property photo format
 
 - **Landscape file:** if the property photo is wider than it is tall (by more than 5%), it is rejected.
-- **Sideways scene:** a portrait file whose scene is rotated 90° (phone held sideways) is rejected with the same remark. Both photos are checked (`orientation_cls.pt` on the top and middle squares of each photo, averaged; threshold 0.98).
+- **Sideways scene:** a portrait file whose scene is rotated 90° (phone held sideways) is rejected with the same remark. Both photos are checked (`orientation_cls.pt` on the top and middle squares of each photo, averaged; threshold 0.98). A property photo scoring 0.5 to 0.98 is also rejected when the plate finder sees the plate only after the photo is turned by 90° (0.75 or more turned, below 0.3 as sent; H541803: 0.86 and none). Of 2,885 accepted property photos, 71 score 0.5 or more and none meets both plate limits.
 - **Plate close-up as property photo (photos swapped):** the pair is rejected with "The property image is not proper. The QR code plate photo was uploaded in place of the property image." This happens when either:
   - the property photo contains a large, readable QR code (≥ 15% of the width); or
   - the QR code is too blurry to read, but the matcher's QR locator finds a square QR box 15–50% of the property photo's width, while the reference photo has none wider than 10%. On 600 accepted pairs, this caught 523 of the 600 swapped pairs and wrongly flagged 1 of the 600 normal pairs.
@@ -515,6 +515,8 @@ All settings are optional environment variables.
 | `QR_NAILS_OK_OTHER_FAULT` | 0.25 | Nails or location cleared: another fault at or above this still blocks approval |
 | `QR_BANDED_PLATE_MIN_CONF` | 0.3 | Minimum plate-box confidence in the property photo for the banded (non-house) plate check and the shutter check |
 | `QR_SIDEWAYS_THRESHOLD` | 0.98 | Sideways photo cut-off |
+| `QR_SIDEWAYS_SUSPECT_THRESHOLD` | 0.5 | From this score, a property photo is also sideways if its plate shows only when the photo is turned |
+| `QR_SIDEWAYS_PLATE_TURNED_MIN` | 0.75 | Plate finder score needed on the turned photo |
 | `QR_PLATE_CLOSEUP_THRESHOLD` | 0.15 | Close-up-as-property cut-off (QR width ÷ photo width) |
 | `QR_CLOSE_PROPERTY_ZOOM` / `QR_CLOSE_PROPERTY_SIMILARITY` | 4 / 0.77 | Property photo taken too close: plate width ratio (QR photo ÷ property photo) at most this, and photo similarity at least this |
 | `QR_SWAP_MIN` / `QR_SWAP_MAX` | 0.15 / 0.5 | Located (unreadable) QR box width range in the property photo that marks a swap |

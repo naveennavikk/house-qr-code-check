@@ -108,6 +108,12 @@ BANDED_PLATE_MIN_CONF = float(os.getenv("QR_BANDED_PLATE_MIN_CONF", "0.3"))
 # 0.737, the upright good photo HPSBA-D277806 0.972, and on the 507 live pairs
 # no other photo is newly flagged.
 SIDEWAYS_THRESHOLD = float(os.getenv("QR_SIDEWAYS_THRESHOLD", "0.98"))
+# A property photo that is only suspected to be sideways (at least this score) is sideways when the plate finder
+# sees the plate only after the photo is turned (HPSBA-H541803: score 0.93, plate 0.86 turned, none as sent).
+# Of 2,885 accepted property photos 71 are suspected and none meets both plate limits (nearest: 0.63 turned).
+SIDEWAYS_SUSPECT_THRESHOLD = float(os.getenv("QR_SIDEWAYS_SUSPECT_THRESHOLD", "0.5"))
+SIDEWAYS_PLATE_TURNED_MIN = float(os.getenv("QR_SIDEWAYS_PLATE_TURNED_MIN", "0.75"))
+SIDEWAYS_PLATE_AS_SENT_MAX = 0.3
 # House checker (house_checker.py): after a plate match, the property image must
 # show a house with its door/gate visible, otherwise the pair is rejected.
 # QR_HOUSE_THRESHOLD overrides the threshold stored in models/house_checker/probe.json.
@@ -1385,6 +1391,17 @@ def property_plate(property_image: Image.Image) -> tuple[list | None, bool]:
     return boxes[0][1], banded_plate(property_image, boxes[0][1])
 
 
+def property_photo_sideways(property_image: Image.Image) -> bool:
+    """The scene is rotated 90 degrees: the classifier is sure, or it suspects it and the plate shows only when turned."""
+    score = get_orientation_checker().sideways_probability(property_image)
+    if score >= SIDEWAYS_THRESHOLD or score < SIDEWAYS_SUSPECT_THRESHOLD:
+        return score >= SIDEWAYS_THRESHOLD
+    finder = get_plate_finder()
+    if finder.best_confidence(property_image) >= SIDEWAYS_PLATE_AS_SENT_MAX:
+        return False
+    return any(finder.best_confidence(property_image.rotate(angle, expand=True)) >= SIDEWAYS_PLATE_TURNED_MIN for angle in (90, 270))
+
+
 def on_shutter_beside_wall(property_image: Image.Image, box) -> bool:
     """The plate (box in the property photo) is on a rolling shutter with a wall or pillar beside the shutter."""
     if box is None:
@@ -1593,7 +1610,7 @@ def process_pair(images: ImagePair):
     plate_ids = run(lambda: reader.read_plate(reference, reference_id.result()))
     closeup = run(plate_closeup_fraction, property_image)
     swapped = run(images_swapped, matcher, reference, property_image)
-    sideways = run(lambda: [orientation.sideways_probability(img) >= SIDEWAYS_THRESHOLD for img in (reference, property_image)])
+    sideways = run(lambda: [orientation.sideways_probability(reference) >= SIDEWAYS_THRESHOLD, property_photo_sideways(property_image)])
     matching = run(matcher.verify_presence, reference, property_image)
     other_plate = run(lambda: any(reader.shows_other_plate(img) for img in (reference, property_image)))
     plate_in_photo = run(property_plate, property_image)
