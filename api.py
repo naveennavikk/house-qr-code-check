@@ -398,7 +398,7 @@ NAIL_SIDE_LOOSE_SURE = float(os.getenv("QR_NAIL_SIDE_LOOSE_SURE", "0.995"))
 # (the higher of models/nail_side_out.pt and nail_side_zoom.pt) agrees at NAIL_SIDE_OUT_THRESHOLD, the nails are not cleared: the plate
 # is rejected unless the inspector accepts it. Above 1 turns the rule off.
 NAIL_SIDE_LOOSE_MIN = float(os.getenv("QR_NAIL_SIDE_LOOSE_MIN", "0.5"))
-NAIL_SIDE_OUT_THRESHOLD = float(os.getenv("QR_NAIL_SIDE_OUT_THRESHOLD", "0.5"))
+NAIL_SIDE_OUT_THRESHOLD = float(os.getenv("QR_NAIL_SIDE_OUT_THRESHOLD", "0.45"))
 # A "loose" verdict needs at least this share of each nail strip inside the QR photo;
 # otherwise the strip is mostly smeared border pixels and the nails are left to the inspector.
 # The left nail has surely come out (both one-side checks at these scores) and no second nail holds that side
@@ -407,6 +407,9 @@ NAIL_SIDE_OUT_THRESHOLD = float(os.getenv("QR_NAIL_SIDE_OUT_THRESHOLD", "0.5"))
 LEFT_NAIL_OUT_SURE = float(os.getenv("QR_LEFT_NAIL_OUT_SURE", "0.97"))
 LEFT_NAIL_LOOSE_SURE = float(os.getenv("QR_LEFT_NAIL_LOOSE_SURE", "0.85"))
 LEFT_NAIL_SECOND_MAX = 0.53
+# Both one-side models are this sure that the left nail is bad, also when the pair looks flat (H545984: the nail sits
+# in a widened hole, 0.9997). Held out, both reach 0.99 on 10 of 2,656 good sides; the good plate D279161 reaches 0.97.
+LEFT_NAIL_BOTH_SURE = float(os.getenv("QR_LEFT_NAIL_BOTH_SURE", "0.99"))
 # A nail right beside an open hole does not hold the plate properly, however flat it is (H546010). A shadow can
 # look like a hole, so the inspector's "nails not proper" score must also be this high (H546010: 0.77).
 NAIL_HOLE_INSPECTOR_MIN = float(os.getenv("QR_NAIL_HOLE_INSPECTOR_MIN", "0.6"))
@@ -849,6 +852,9 @@ def nail_verdict(reference: Image.Image, property_image: Image.Image | None = No
     if (sides["flat"] >= 0.5 and max(nail_outside_share(plate, side) for side in (0, 1)) > 0
             and side_coverage(reference, box) >= NAIL_STRIP_INSIDE_MIN):
         # Flat, but partly beside the plate, so it does not hold it properly (H541827).
+        return "bad", CLASS_TO_REMARK["nails not proper"]
+    if (sides["flat"] >= 0.5 and min(checker.side_out_scores(plate, 0)) >= LEFT_NAIL_BOTH_SURE
+            and second_left_nail(plate) < LEFT_NAIL_SECOND_MAX and side_coverage(reference, box) >= NAIL_STRIP_INSIDE_MIN):
         return "bad", CLASS_TO_REMARK["nails not proper"]
     if sides["flat"] >= NAILED_THRESHOLD:
         return "nailed", None
@@ -1727,7 +1733,9 @@ def process_pair(images: ImagePair):
         gap = 1.0
     try:
         inspect = partial(inspect_reference, reference, images, nails_ok=nails in ("ok", "fixed"), spot_ok=spot_ok, nailed=nails == "nailed",
-                                       nails_present=nails in ("fixed", "present"), property_image=property_image,
+                                       # Badly fixed nails are still nails: "stick the plate properly" does not apply (H545984).
+                                       nails_present=nails in ("fixed", "present") or (nails == "bad" and nail_remark == CLASS_TO_REMARK["nails not proper"]),
+                                       property_image=property_image,
                                        on_door=nails in ("door", "door_stick") or nail_remark == WALL_FIRST_REMARK,
                                        damage=damage, gap=gap, bent=get(bent_f, "Bent plate check"), nail_hole=get(hole_f, "Nail check"))
         inspection = inspect(qr_clear=qr_clear)

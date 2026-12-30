@@ -344,9 +344,12 @@ class NailChecker:
         return float(np.mean(left)), float(np.mean(right))
 
     def side_out(self, plate: np.ndarray, side: int) -> float:
-        """How likely the nail on one side (0 left, 1 right) has come out: the higher score of two
-        one-side models (training/train_nail_side.py), one on the whole strip and one zoomed on the
-        nail. They miss different nails: held out, 162 of 236 found together, 127 and 144 alone."""
+        """How likely the nail on one side (0 left, 1 right) has come out: the higher of side_out_scores."""
+        return max(self.side_out_scores(plate, side))
+
+    def side_out_scores(self, plate: np.ndarray, side: int) -> tuple[float, float]:
+        """The scores of the two one-side models (training/train_nail_side.py), one on the whole strip and
+        one zoomed on the nail. They miss different nails: held out, 162 of 236 found together, 127 and 144 alone."""
         whole, zoomed = [], []
         for dx in SIDE_SHIFTS:
             moved = plate if dx == 0 else cv2.warpAffine(
@@ -355,7 +358,7 @@ class NailChecker:
             strip = np.ascontiguousarray(strip[:, ::-1]) if side else strip
             whole.append(self._predict(self.side_out_model, one_side_image(strip))["out"])
             zoomed.append(self._predict(self.side_zoom_model, zoomed_side_image(strip), ZOOM_SIDE)["out"])
-        return float(max(np.mean(whole), np.mean(zoomed)))
+        return float(np.mean(whole)), float(np.mean(zoomed))
 
     def check(self, plate: np.ndarray) -> tuple[dict[str, float], float]:
         """(probabilities of the side classes, probability of a nail on the barcode).
